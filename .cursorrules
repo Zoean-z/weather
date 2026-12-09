@@ -1,0 +1,12 @@
+# Cursor Rules - SkyWhisper 课程设计防冲突规范
+
+在编写或修改任何代码之前，必须先阅读根目录的 `AGENTS.md` 以及 `docs/07-并行开发代码契约与防冲突规范.md`。
+
+强制规则：
+1. 确认当前开发者角色（成员 A / 成员 B / 成员 C），严格只在自己负责的目录下创建和修改文件。
+2. 严禁修改冻结契约：`android-app/app/src/main/java/com/skywhisper/weather/model/**`、`data/repository/*Repository.kt` 接口、`ui/navigation/Routes.kt`。
+3. 成员 B、C 严禁修改 `build.gradle.kts`、`libs.versions.toml`、`AndroidManifest.xml`、`MainActivity.kt`、`AppContainer.kt`、`ui/**`、`data/mock/**`。
+4. 全系统（含 FastAPI 后端与 Android 客户端）时间戳统一为 13 位毫秒（Long / int ms）。
+5. 兼容 Android 11.0 (API 30) 分区存储规范。
+6. 所有类、方法、核心逻辑必须附带规范的中文 KDoc / Docstring 注释。
+7. 禁止提交任何真实 API Key、.env 或 local.properties。

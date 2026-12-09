@@ -22,11 +22,27 @@
 
 ---
 
-## 规划工程结构（下一阶段编码落地）
+## 工程结构与并行开发指南（组员与 AI 必读）
+
+> **⚠️ 组员及 AI 编程助手请先阅读 [AGENTS.md](./AGENTS.md) 与 [docs/07-并行开发代码契约与防冲突规范.md](./docs/07-并行开发代码契约与防冲突规范.md)！**  
+> 根目录已配置 `AGENTS.md`、`CLAUDE.md`、`.cursorrules`，主流 AI 工具打开本项目会自动读取协作红线。
 
 ```text
-D:\移动应用课设\
-├── docs/                 # 软件工程设计文档（已完成）
-├── android-app/          # Android 客户端项目（Kotlin + Jetpack Compose）
-└── backend-server/       # FastAPI 后端服务（实景图片共享 + AI 建议代理）
+├── AGENTS.md / CLAUDE.md / .cursorrules   # AI 助手自动读取的防冲突红线规范
+├── docs/                                  # 01~07 全套软件工程设计与契约文档
+├── android-app/                           # Android 客户端（已初始化 Gradle + 冻结契约 + Mock 数据）
+└── backend-server/                        # FastAPI 后端服务目录（成员 C 专属）
 ```
+
+### 组员快速开工步骤
+```bash
+git clone https://github.com/Zoean-z/weather.git
+cd weather
+
+# 成员 B（Room 离线数据库 + 和风天气网络层 + 预警通知）
+git checkout -b feat/data-weather-room
+
+# 成员 C（FastAPI 后端 + 实景共享与 AI 建议仓库）
+git checkout -b feat/backend-community-ai
+```
+切分支后，直接把 `docs/07-并行开发代码契约与防冲突规范.md` 第 5 节的对应提示词发给自己的 AI 即可零冲突开工。
