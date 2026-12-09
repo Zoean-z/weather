@@ -1,5 +1,6 @@
 package com.skywhisper.weather.ui.community
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -61,22 +62,26 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.skywhisper.weather.model.City
 import com.skywhisper.weather.model.LivePhoto
+import com.skywhisper.weather.model.WeatherCondition
+import com.skywhisper.weather.ui.components.GlassCircleButton
+import com.skywhisper.weather.ui.components.GlassPill
+import com.skywhisper.weather.ui.components.WeatherBackdrop
 import com.skywhisper.weather.ui.components.bouncyClickable
 
 /**
  * 城市实景共享广场页面（负责人：成员 A）。
  *
- * 视觉对齐设计稿 2 左图：
- * - 通透浅天蓝渐变背景 + 顶部城市切换下拉胶囊 + 刷新/账号入口
- * - 自适应多列瀑布流（手机双列、平板自动三~四列）
- * - 每张实景卡片带天气温度悬浮角标、文字说明、作者相对时间与弹性点赞按钮
- * - 右下角 `+ 拍实景` 渐变悬浮胶囊（自动避让底部导航栏）
+ * 精修升级：
+ * - 与天气首页完全统一的动态大气气象背景（叠加柔和深色雾层衬托照片与玻璃卡）
+ * - `+ 拍实景` 移至顶部右上角玻璃亮蓝胶囊，彻底避免与底部悬浮导航栏重叠
+ * - 顶部栏高度与按钮尺寸（40dp / padding 16dp, 10dp）与全 App 像素级对齐
  */
 @Composable
 fun CommunityScreen(
     viewModel: CommunityViewModel,
     cities: List<City>,
     currentCity: City?,
+    weatherCondition: WeatherCondition,
     onSelectCityIndex: (Int) -> Unit,
     onOpenUpload: (City) -> Unit,
     onOpenAuth: () -> Unit
@@ -98,47 +103,46 @@ fun CommunityScreen(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFFEAF3FF), Color(0xFFF6F9FC), Color(0xFFF4F6F9))
-                )
-            )
-            .statusBarsPadding()
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // 顶部栏：城市切换胶囊 + 登录/刷新按钮
+    Box(modifier = Modifier.fillMaxSize()) {
+        // 统一大气气象背景 + 柔和雾面压暗层
+        WeatherBackdrop(condition = weatherCondition, enableParticles = true)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF0F172A).copy(alpha = 0.16f))
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+        ) {
+            // 统一对齐顶部栏：左侧城市切换胶囊，右侧「+ 拍实景」+ 账号 + 刷新
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = Color.White,
-                        shadowElevation = 2.dp,
-                        modifier = Modifier.bouncyClickable { cityMenuExpanded = true }
+                    GlassPill(
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+                        onClick = { cityMenuExpanded = true }
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = "${activeCity?.name ?: "城市"} 实景",
-                                color = Color(0xFF0F172A),
+                                color = Color.White,
                                 fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
                             Icon(
                                 imageVector = Icons.Rounded.KeyboardArrowDown,
                                 contentDescription = "切换城市",
-                                tint = Color(0xFF475569),
+                                tint = Color.White.copy(alpha = 0.85f),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -160,64 +164,102 @@ fun CommunityScreen(
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(
-                        modifier = Modifier.size(38.dp),
-                        shape = CircleShape,
-                        color = Color.White,
-                        shadowElevation = 2.dp
-                    ) {
-                        IconButton(onClick = onOpenAuth) {
-                            Icon(
-                                imageVector = Icons.Rounded.Person,
-                                contentDescription = "账号",
-                                tint = if (uiState.currentUser != null) Color(0xFF2563EB) else Color(0xFF64748B),
-                                modifier = Modifier.size(20.dp)
-                            )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // 移至右上角的精致「+ 拍实景」胶囊
+                    if (activeCity != null) {
+                        Surface(
+                            modifier = Modifier
+                                .height(40.dp)
+                                .bouncyClickable(pressedScale = 0.94f) {
+                                    if (uiState.currentUser == null) onOpenAuth()
+                                    else onOpenUpload(activeCity)
+                                },
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.Transparent,
+                            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.45f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                Color(0xFF38BDF8).copy(alpha = 0.85f),
+                                                Color(0xFF2563EB).copy(alpha = 0.85f)
+                                            )
+                                        )
+                                    )
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "拍实景",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = "拍实景",
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
-                    Surface(
-                        modifier = Modifier.size(38.dp),
-                        shape = CircleShape,
-                        color = Color.White,
-                        shadowElevation = 2.dp
+
+                    GlassCircleButton(onClick = onOpenAuth) {
+                        Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = "账号",
+                            tint = if (uiState.currentUser != null) Color(0xFFBAE6FD) else Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    GlassCircleButton(
+                        onClick = { activeCity?.let { viewModel.loadPhotos(it.cityId) } }
                     ) {
-                        IconButton(onClick = { activeCity?.let { viewModel.loadPhotos(it.cityId) } }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "刷新",
-                                tint = Color(0xFF334155),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "刷新",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }
 
             if (uiState.isLoading && uiState.photos.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Color(0xFF2563EB))
+                    CircularProgressIndicator(color = Color.White)
                 }
             } else if (uiState.photos.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("暂无该城市实景，点击右下角拍一张分享吧！", color = Color(0xFF64748B))
+                    Text(
+                        text = "暂无该城市实景，点击右上角「+ 拍实景」分享此刻天空吧！",
+                        color = Color.White.copy(alpha = 0.82f),
+                        fontSize = 14.sp
+                    )
                 }
             } else {
-                // 自适应瀑布流网格（紧凑屏 2 列，平板自动 3~4 列）
                 LazyVerticalStaggeredGrid(
                     columns = StaggeredGridCells.Adaptive(minSize = 165.dp),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         start = 14.dp,
                         end = 14.dp,
-                        top = 4.dp,
-                        bottom = 148.dp // 避让 FAB 与底部悬浮胶囊
+                        top = 6.dp,
+                        bottom = 120.dp
                     ),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalItemSpacing = 12.dp
                 ) {
                     items(uiState.photos, key = { it.id }) { photo ->
-                        LivePhotoCard(
+                        GlassLivePhotoCard(
                             photo = photo,
                             isOwner = uiState.currentUser?.userId == photo.authorId,
                             onImageClick = { previewPhoto = photo },
@@ -232,54 +274,14 @@ fun CommunityScreen(
             }
         }
 
-        // 右下角 `+ 拍实景` 渐变悬浮按钮（位于底部导航栏上方）
-        if (activeCity != null) {
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 18.dp, bottom = 104.dp)
-                    .bouncyClickable(pressedScale = 0.94f) {
-                        if (uiState.currentUser == null) onOpenAuth()
-                        else onOpenUpload(activeCity)
-                    },
-                shape = RoundedCornerShape(999.dp),
-                shadowElevation = 6.dp,
-                color = Color.Transparent
-            ) {
-                Row(
-                    modifier = Modifier
-                        .background(
-                            Brush.horizontalGradient(listOf(Color(0xFF3B82F6), Color(0xFF0EA5E9)))
-                        )
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "拍实景",
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-        }
-
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 96.dp)
+                .padding(bottom = 98.dp)
         )
     }
 
-    // 全屏实景大图预览弹窗
     previewPhoto?.let { photo ->
         Dialog(
             onDismissRequest = { previewPhoto = null },
@@ -336,7 +338,7 @@ fun CommunityScreen(
 }
 
 @Composable
-private fun LivePhotoCard(
+private fun GlassLivePhotoCard(
     photo: LivePhoto,
     isOwner: Boolean,
     onImageClick: () -> Unit,
@@ -346,9 +348,14 @@ private fun LivePhotoCard(
     val ratio = remember(photo.id) { if (photo.id % 2L == 0L) 0.86f else 0.76f }
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = Color.White,
-        shadowElevation = 2.dp,
+        shape = RoundedCornerShape(18.dp),
+        color = Color.White.copy(alpha = 0.16f),
+        border = BorderStroke(
+            0.8.dp,
+            Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.10f))
+            )
+        ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column {
@@ -356,8 +363,8 @@ private fun LivePhotoCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(ratio)
-                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                    .background(Color(0xFFE2E8F0))
+                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                    .background(Color.White.copy(alpha = 0.12f))
                     .clickable(onClick = onImageClick)
             ) {
                 AsyncImage(
@@ -367,17 +374,17 @@ private fun LivePhotoCard(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // 左上角天气温度角标
                 Surface(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(8.dp),
                     shape = RoundedCornerShape(999.dp),
-                    color = Color.White.copy(alpha = 0.86f)
+                    color = Color(0xFF0F172A).copy(alpha = 0.48f),
+                    border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.30f))
                 ) {
                     Text(
                         text = "${photo.weatherTag} ${photo.tempSnapshot}",
-                        color = Color(0xFF0F172A),
+                        color = Color.White,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -406,10 +413,10 @@ private fun LivePhotoCard(
                 }
             }
 
-            Column(modifier = Modifier.padding(10.dp)) {
+            Column(modifier = Modifier.padding(11.dp)) {
                 Text(
                     text = photo.description,
-                    color = Color(0xFF1E293B),
+                    color = Color.White,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                     maxLines = 2,
@@ -423,7 +430,7 @@ private fun LivePhotoCard(
                 ) {
                     Text(
                         text = "${photo.authorNickname} · ${formatRelativeTime(photo.createdAt)}",
-                        color = Color(0xFF94A3B8),
+                        color = Color.White.copy(alpha = 0.68f),
                         fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -437,13 +444,13 @@ private fun LivePhotoCard(
                         Icon(
                             imageVector = if (photo.isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                             contentDescription = "点赞",
-                            tint = if (photo.isLiked) Color(0xFFEF4444) else Color(0xFF94A3B8),
+                            tint = if (photo.isLiked) Color(0xFFFB7185) else Color.White.copy(alpha = 0.72f),
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(
                             text = "${photo.likeCount}",
-                            color = if (photo.isLiked) Color(0xFFEF4444) else Color(0xFF64748B),
+                            color = if (photo.isLiked) Color(0xFFFB7185) else Color.White.copy(alpha = 0.82f),
                             fontSize = 11.sp
                         )
                     }
@@ -453,7 +460,6 @@ private fun LivePhotoCard(
     }
 }
 
-/** 将 13 位毫秒时间戳格式化为友好相对时间。 */
 private fun formatRelativeTime(epochMs: Long): String {
     val diffSec = ((System.currentTimeMillis() - epochMs) / 1000L).coerceAtLeast(0L)
     return when {

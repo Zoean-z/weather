@@ -8,12 +8,15 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,24 +56,23 @@ private val dockTabs = listOf(
 )
 
 /**
- * 悬浮玻璃态胶囊底部导航栏（负责人：成员 A）。
- * 自动适配手势导航条安全区（navigationBarsPadding）并在大屏设备上约束最大宽度居中显示。
+ * 悬浮毛玻璃胶囊底部导航栏（负责人：成员 A）。
  *
- * @param currentRoute 当前所在一级 Tab 路由
- * @param isLightSurface 是否位于浅色背景页面（如实景广场），自动调整文字与边框对比度
- * @param pageCount 首页城市总数（仅在天气页 >1 时在胶囊上方显示精致分页小圆点）
- * @param currentPage 当前所在城市页索引
- * @param onSelectRoute 切换底部 Tab 回调
+ * 视觉升级：
+ * - 统一适配全应用沉浸大气背景，不再在白/深底间突兀变色
+ * - 内置弹簧滑动指示胶囊（选中 Tab 时平滑左右滑移）
+ * - 自动适配手势导航条安全区（navigationBarsPadding）与大屏居中宽度约束
  */
 @Composable
 fun FloatingBottomDock(
     currentRoute: String,
-    isLightSurface: Boolean,
     pageCount: Int = 0,
     currentPage: Int = 0,
     onSelectRoute: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val selectedIndex = dockTabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -105,74 +107,79 @@ fun FloatingBottomDock(
             }
         }
 
-        val dockBg = if (isLightSurface) {
-            Color.White.copy(alpha = 0.90f)
-        } else {
-            Color(0xFF1E293B).copy(alpha = 0.42f)
-        }
-        val dockBorder = if (isLightSurface) {
-            Brush.verticalGradient(listOf(Color(0xFFE2E8F0), Color(0xFFCBD5E1)))
-        } else {
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.12f)))
-        }
-
         Surface(
-            modifier = Modifier.widthIn(max = 320.dp),
+            modifier = Modifier
+                .widthIn(max = 312.dp)
+                .fillMaxWidth()
+                .height(60.dp),
             shape = RoundedCornerShape(999.dp),
-            color = dockBg,
-            shadowElevation = if (isLightSurface) 10.dp else 0.dp,
-            border = BorderStroke(0.9.dp, dockBorder)
+            color = Color(0xFF0F172A).copy(alpha = 0.44f),
+            border = BorderStroke(
+                0.9.dp,
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.12f))
+                )
+            )
         ) {
-            Row(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 6.dp, vertical = 5.dp)
             ) {
-                dockTabs.forEach { tab ->
-                    val selected = currentRoute == tab.route
-                    val contentColor by animateColorAsState(
-                        targetValue = when {
-                            selected && isLightSurface -> Color(0xFF2563EB)
-                            selected && !isLightSurface -> Color.White
-                            !selected && isLightSurface -> Color(0xFF64748B)
-                            else -> Color.White.copy(alpha = 0.65f)
-                        },
-                        label = "tab_color"
-                    )
-                    val pillBg by animateColorAsState(
-                        targetValue = when {
-                            selected && isLightSurface -> Color(0xFFEFF6FF)
-                            selected && !isLightSurface -> Color.White.copy(alpha = 0.22f)
-                            else -> Color.Transparent
-                        },
-                        label = "pill_bg"
-                    )
+                val tabWidth = maxWidth / dockTabs.size
+                val indicatorOffset by animateDpAsState(
+                    targetValue = tabWidth * selectedIndex,
+                    animationSpec = spring(
+                        dampingRatio = 0.82f,
+                        stiffness = Spring.StiffnessMediumLow
+                    ),
+                    label = "dock_indicator"
+                )
 
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(pillBg)
-                            .bouncyClickable(pressedScale = 0.92f) { onSelectRoute(tab.route) }
-                            .padding(vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.label,
-                            tint = contentColor,
-                            modifier = Modifier.size(21.dp)
+                // 左右平滑滑移的选中态毛玻璃高亮胶囊
+                Box(
+                    modifier = Modifier
+                        .offset(x = indicatorOffset)
+                        .width(tabWidth)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.White.copy(alpha = 0.22f))
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    dockTabs.forEach { tab ->
+                        val selected = currentRoute == tab.route
+                        val contentColor by animateColorAsState(
+                            targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.62f),
+                            label = "tab_color"
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = tab.label,
-                            color = contentColor,
-                            fontSize = 11.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            maxLines = 1
-                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(999.dp))
+                                .bouncyClickable(pressedScale = 0.92f) { onSelectRoute(tab.route) },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.label,
+                                tint = contentColor,
+                                modifier = Modifier.size(21.dp)
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = tab.label,
+                                color = contentColor,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
