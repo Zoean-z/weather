@@ -360,6 +360,7 @@ fun SkyWhisperRoot(container: AppContainer) {
             ) {
                 FloatingBottomDock(
                     currentRoute = currentRoute,
+                    weatherCondition = activeCondition,
                     pageCount = cities.size,
                     currentPage = safeIndex,
                     onSelectRoute = { target ->

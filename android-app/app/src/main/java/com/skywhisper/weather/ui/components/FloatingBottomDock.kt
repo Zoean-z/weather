@@ -1,11 +1,14 @@
 package com.skywhisper.weather.ui.components
 
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -34,6 +38,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -41,7 +47,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.skywhisper.weather.model.WeatherCondition
 import com.skywhisper.weather.ui.navigation.Routes
+import com.skywhisper.weather.ui.theme.atmosphereFor
 
 private data class DockTabItem(
     val route: String,
@@ -56,22 +64,36 @@ private val dockTabs = listOf(
 )
 
 /**
- * 悬浮毛玻璃胶囊底部导航栏（负责人：成员 A）。
+ * 液态磨砂玻璃胶囊底部导航栏（负责人：成员 A）。
  *
- * 视觉升级：
- * - 统一适配全应用沉浸大气背景，不再在白/深底间突兀变色
- * - 内置弹簧滑动指示胶囊（选中 Tab 时平滑左右滑移）
- * - 自动适配手势导航条安全区（navigationBarsPadding）与大屏居中宽度约束
+ * 视觉与兼容性设计：
+ * - 底层吸收当前天气的环境色并仅对内部光晕折射层启用模糊（Android 12+ 使用原生 RenderEffect 模糊，
+ *   Android 11 API 30 自动回退为多层柔光渐变），前景图标与文字始终锐利清晰
+ * - 外圈采用三段高光玻璃描边（顶部高光 0.56 -> 侧边 0.22 -> 底部反光 0.14）
+ * - 选中态滑块采用带微边框的“玻璃液滴”造型，随 Tab 切换平滑弹性滑移
  */
 @Composable
 fun FloatingBottomDock(
     currentRoute: String,
+    weatherCondition: WeatherCondition = WeatherCondition.OVERCAST,
     pageCount: Int = 0,
     currentPage: Int = 0,
     onSelectRoute: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val selectedIndex = dockTabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+    val atmosphere = atmosphereFor(weatherCondition)
+
+    val ambientTint by animateColorAsState(
+        targetValue = atmosphere.skyMid,
+        animationSpec = tween(420),
+        label = "dock_ambient"
+    )
+    val ambientGlow by animateColorAsState(
+        targetValue = atmosphere.filterGlow,
+        animationSpec = tween(420),
+        label = "dock_glow"
+    )
 
     Column(
         modifier = modifier
@@ -107,78 +129,164 @@ fun FloatingBottomDock(
             }
         }
 
+        val capsuleShape = RoundedCornerShape(999.dp)
+
         Surface(
             modifier = Modifier
-                .widthIn(max = 312.dp)
+                .widthIn(max = 316.dp)
                 .fillMaxWidth()
-                .height(60.dp),
-            shape = RoundedCornerShape(999.dp),
-            color = Color(0xFF0F172A).copy(alpha = 0.44f),
+                .height(62.dp),
+            shape = capsuleShape,
+            color = Color.Transparent,
+            shadowElevation = 14.dp,
             border = BorderStroke(
-                0.9.dp,
-                Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.12f))
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.56f),
+                        Color.White.copy(alpha = 0.22f),
+                        Color.White.copy(alpha = 0.14f)
+                    )
                 )
             )
         ) {
-            BoxWithConstraints(
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 5.dp)
+                    .fillMaxSize()
+                    .clip(capsuleShape)
             ) {
-                val tabWidth = maxWidth / dockTabs.size
-                val indicatorOffset by animateDpAsState(
-                    targetValue = tabWidth * selectedIndex,
-                    animationSpec = spring(
-                        dampingRatio = 0.82f,
-                        stiffness = Spring.StiffnessMediumLow
-                    ),
-                    label = "dock_indicator"
-                )
+                // 第 1 层：磨砂玻璃底层（仅模糊背景折射光斑，绝不模糊前景图标与文字）
+                val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    Modifier.blur(radius = 18.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                } else {
+                    Modifier
+                }
 
-                // 左右平滑滑移的选中态毛玻璃高亮胶囊
                 Box(
                     modifier = Modifier
-                        .offset(x = indicatorOffset)
-                        .width(tabWidth)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color.White.copy(alpha = 0.22f))
+                        .matchParentSize()
+                        .then(blurModifier)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color(0xFF0F172A).copy(alpha = 0.46f),
+                                    ambientTint.copy(alpha = 0.34f),
+                                    Color(0xFF0F172A).copy(alpha = 0.54f)
+                                )
+                            )
+                        )
+                ) {
+                    // 顶部光学折射漫反射光带
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(26.dp)
+                            .align(Alignment.TopCenter)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.14f),
+                                        ambientGlow.copy(alpha = 0.36f),
+                                        Color.White.copy(alpha = 0.14f)
+                                    )
+                                )
+                            )
+                    )
+                }
+
+                // 第 2 层：极薄玻璃内壁高光膜（增强通透立体层次）
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.20f),
+                                    Color.White.copy(alpha = 0.04f),
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.06f)
+                                )
+                            )
+                        )
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth().fillMaxHeight(),
-                    verticalAlignment = Alignment.CenterVertically
+                // 第 3 层：滑动液态玻璃透镜 + 锐利前景 Tab 图标文字
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 6.dp, vertical = 5.dp)
                 ) {
-                    dockTabs.forEach { tab ->
-                        val selected = currentRoute == tab.route
-                        val contentColor by animateColorAsState(
-                            targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.62f),
-                            label = "tab_color"
-                        )
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(999.dp))
-                                .bouncyClickable(pressedScale = 0.92f) { onSelectRoute(tab.route) },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = tab.icon,
-                                contentDescription = tab.label,
-                                tint = contentColor,
-                                modifier = Modifier.size(21.dp)
+                    val tabWidth = maxWidth / dockTabs.size
+                    val indicatorOffset by animateDpAsState(
+                        targetValue = tabWidth * selectedIndex,
+                        animationSpec = spring(
+                            dampingRatio = 0.80f,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        label = "dock_indicator"
+                    )
+
+                    // 液态玻璃选中态透镜滑块
+                    Box(
+                        modifier = Modifier
+                            .offset(x = indicatorOffset)
+                            .width(tabWidth)
+                            .fillMaxHeight()
+                            .clip(capsuleShape)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.34f),
+                                        Color.White.copy(alpha = 0.16f)
+                                    )
+                                )
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = tab.label,
-                                color = contentColor,
-                                fontSize = 11.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 1
+                            .border(
+                                width = 0.75.dp,
+                                brush = Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.55f),
+                                        Color.White.copy(alpha = 0.12f)
+                                    )
+                                ),
+                                shape = capsuleShape
                             )
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        dockTabs.forEach { tab ->
+                            val selected = currentRoute == tab.route
+                            val contentColor by animateColorAsState(
+                                targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.66f),
+                                label = "tab_color"
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(capsuleShape)
+                                    .bouncyClickable(pressedScale = 0.92f) { onSelectRoute(tab.route) },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.label,
+                                    tint = contentColor,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = tab.label,
+                                    color = contentColor,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
