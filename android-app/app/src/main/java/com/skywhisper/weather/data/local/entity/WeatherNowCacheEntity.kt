@@ -25,6 +25,8 @@ import androidx.room.PrimaryKey
  * @property warningLevel 预警等级，无预警时为 null。
  * @property obsTime 气象站观测时间原文。
  * @property updatedAt 本地缓存写入时间，使用 Unix 毫秒时间戳。
+ * @property warningTypeName 预警事件类型，旧缓存或无预警时为 null。
+ * @property warningText 预警正文，旧缓存或无预警时为 null。
  */
 @Entity(
     tableName = "weather_now_cache",
@@ -54,5 +56,7 @@ data class WeatherNowCacheEntity(
     @ColumnInfo(name = "warning_title") val warningTitle: String? = null,
     @ColumnInfo(name = "warning_level") val warningLevel: String? = null,
     @ColumnInfo(name = "obs_time") val obsTime: String,
-    @ColumnInfo(name = "updated_at") val updatedAt: Long
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    @ColumnInfo(name = "warning_type_name") val warningTypeName: String? = null,
+    @ColumnInfo(name = "warning_text") val warningText: String? = null
 )

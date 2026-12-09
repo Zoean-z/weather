@@ -3,57 +3,69 @@ package com.skywhisper.weather.data.remote.dto.weather
 import com.google.gson.annotations.SerializedName
 
 /**
- * 和风旧版天气预警接口的响应。
+ * 和风新版实时天气预警响应。
  *
- * @property code 和风业务状态码，成功时为 "200"。
- * @property updateTime 和风最近更新时间，保留 ISO 8601 原文。
- * @property fxLink 和风对应数据页面的链接。
- * @property warning 天气预警列表，无预警时为空列表。
- * @property refer 数据来源与许可声明。
+ * @property metadata 响应元数据，包含无预警标记。
+ * @property alerts 查询地点的预警消息列表。
  */
 data class WarningResponse(
-    @field:SerializedName("code") val code: String? = null,
-    @field:SerializedName("updateTime") val updateTime: String? = null,
-    @field:SerializedName("fxLink") val fxLink: String? = null,
-    @field:SerializedName("warning") val warning: List<WarningDto?>? = null,
-    @field:SerializedName("refer") val refer: QWeatherReferDto? = null
+    @field:SerializedName("metadata") val metadata: WarningMetadataDto? = null,
+    @field:SerializedName("alerts") val alerts: List<WarningDto?>? = null
 )
 
 /**
- * 和风发布的一条天气预警，保留发布时间、等级和正文。
+ * 和风预警接口的结果标记。
  *
- * @property id 预警唯一标识。
- * @property sender 预警发布单位。
- * @property pubTime 预警发布时间，保留 ISO 8601 原文。
- * @property title 预警标题。
- * @property startTime 预警开始时间，保留 ISO 8601 原文。
- * @property endTime 预警结束时间，保留 ISO 8601 原文。
- * @property status 预警发布或更新状态。
- * @property level 旧版预警等级，已弃用且可能为空。
- * @property severity 预警严重程度编码。
- * @property severityColor 严重程度对应的颜色编码。
- * @property type 预警事件类型编码。
- * @property typeName 预警事件类型名称。
- * @property urgency 预警紧迫程度。
- * @property certainty 预警确定程度。
- * @property text 预警详细正文。
- * @property related 被本条预警更新的关联预警 ID。
+ * @property zeroResult 请求成功但查询地点无预警时为 true。
+ */
+data class WarningMetadataDto(
+    @field:SerializedName("zeroResult") val zeroResult: Boolean? = null
+)
+
+/**
+ * 和风发布的一条预警消息。
+ *
+ * @property id 预警消息唯一标识。
+ * @property headline 预警标题。
+ * @property description 预警正文。
+ * @property color 预警颜色。
+ * @property eventType 预警事件类型。
+ * @property messageType 发布、更新或撤销信息。
  */
 data class WarningDto(
     @field:SerializedName("id") val id: String? = null,
-    @field:SerializedName("sender") val sender: String? = null,
-    @field:SerializedName("pubTime") val pubTime: String? = null,
-    @field:SerializedName("title") val title: String? = null,
-    @field:SerializedName("startTime") val startTime: String? = null,
-    @field:SerializedName("endTime") val endTime: String? = null,
-    @field:SerializedName("status") val status: String? = null,
-    @field:SerializedName("level") val level: String? = null,
-    @field:SerializedName("severity") val severity: String? = null,
-    @field:SerializedName("severityColor") val severityColor: String? = null,
-    @field:SerializedName("type") val type: String? = null,
-    @field:SerializedName("typeName") val typeName: String? = null,
-    @field:SerializedName("urgency") val urgency: String? = null,
-    @field:SerializedName("certainty") val certainty: String? = null,
-    @field:SerializedName("text") val text: String? = null,
-    @field:SerializedName("related") val related: String? = null
+    @field:SerializedName("headline") val headline: String? = null,
+    @field:SerializedName("description") val description: String? = null,
+    @field:SerializedName("color") val color: WarningColorDto? = null,
+    @field:SerializedName("eventType") val eventType: WarningEventTypeDto? = null,
+    @field:SerializedName("messageType") val messageType: WarningMessageTypeDto? = null
+)
+
+/**
+ * 预警颜色，用于恢复领域模型中的文字等级。
+ *
+ * @property code 官方颜色编码，例如 blue。
+ */
+data class WarningColorDto(
+    @field:SerializedName("code") val code: String? = null
+)
+
+/**
+ * 预警对应的气象事件。
+ *
+ * @property name 事件名称，例如大风。
+ */
+data class WarningEventTypeDto(
+    @field:SerializedName("name") val name: String? = null
+)
+
+/**
+ * 预警更新或撤销的标识。
+ *
+ * @property code 消息性质，取值包括 alert、update 和 cancel。
+ * @property supersedes 被此消息替代或撤销的预警 ID。
+ */
+data class WarningMessageTypeDto(
+    @field:SerializedName("code") val code: String? = null,
+    @field:SerializedName("supersedes") val supersedes: List<String>? = null
 )

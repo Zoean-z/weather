@@ -91,7 +91,7 @@ fun WeatherNowCacheEntity.toDomain(): WeatherNow = WeatherNow(
  *
  * @receiver 要缓存的实时天气。
  * @param warning 要随实时天气缓存的一条预警，无预警时传 null。
- * @return 含可选预警标题和等级的实时天气缓存实体。
+ * @return 含可选预警详情的实时天气缓存实体。
  */
 fun WeatherNow.toEntity(warning: WeatherAlert? = null): WeatherNowCacheEntity = WeatherNowCacheEntity(
     cityId = cityId,
@@ -109,20 +109,26 @@ fun WeatherNow.toEntity(warning: WeatherAlert? = null): WeatherNowCacheEntity = 
     aqiCategory = aqiCategory,
     warningTitle = warning?.title,
     warningLevel = warning?.level,
+    warningTypeName = warning?.typeName,
+    warningText = warning?.text,
     obsTime = obsTime,
     updatedAt = updatedAt
 )
 
 /**
- * 从实时天气缓存恢复一条可离线展示的预警摘要。
+ * 从实时天气缓存恢复一条可离线展示的预警。
  *
  * @receiver 实时天气缓存记录。
- * @return 仅含标题及等级的预警领域对象，标题缺失时为 null。
+ * @return 标题缺失时为 null，旧缓存中尚未保存的详情以空字符串表示。
  */
 fun WeatherNowCacheEntity.toDomainAlert(): WeatherAlert? {
     val title = warningTitle?.takeIf { it.isNotBlank() } ?: return null
-    // 实时天气表只存标题和等级，预警类型与正文使用空字符串。
-    return WeatherAlert(title = title, level = warningLevel.orEmpty(), typeName = "", text = "")
+    return WeatherAlert(
+        title = title,
+        level = warningLevel.orEmpty(),
+        typeName = warningTypeName.orEmpty(),
+        text = warningText.orEmpty()
+    )
 }
 
 /**

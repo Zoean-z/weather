@@ -7,12 +7,14 @@ import com.skywhisper.weather.data.remote.dto.weather.DailyResponse
 import com.skywhisper.weather.data.remote.dto.weather.HourlyResponse
 import com.skywhisper.weather.data.remote.dto.weather.WarningResponse
 import com.skywhisper.weather.data.remote.dto.weather.WeatherNowResponse
+import java.util.Locale
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.GET
+import retrofit2.http.Path
 import retrofit2.http.Query
 
 /**
@@ -22,7 +24,7 @@ interface WeatherApiService : QWeatherEndpoints, QWeatherGeoEndpoints
 
 /**
  * 绑定天气 Host 的 Retrofit 接口，提供天气、空气质量和预警查询。
- * HTTP 失败由 Retrofit 抛出异常，响应体中的业务状态码供仓库判断。
+ * HTTP 失败由 Retrofit 抛出异常，v7 天气响应另外带有业务状态码。
  */
 interface QWeatherEndpoints {
     /**
@@ -65,31 +67,43 @@ interface QWeatherEndpoints {
     ): DailyResponse
 
     /**
-     * 按项目契约查询指定城市的旧版实时空气质量。
+     * 按经纬度查询实时空气质量。
      *
-     * @param cityId 和风天气城市 ID。
+     * @param latitude 纬度，最多两位小数。
+     * @param longitude 经度，最多两位小数。
      * @param lang 响应语言，默认中文。
-     * @return 含业务状态码、AQI 和污染物数据的响应。
+     * @return 查询地点的空气质量指数列表。
      */
-    @GET("v7/air/now")
+    @GET("airquality/v1/current/{latitude}/{longitude}")
     suspend fun getAirNow(
-        @Query("location") cityId: String,
+        @Path("latitude") latitude: String,
+        @Path("longitude") longitude: String,
         @Query("lang") lang: String = "zh"
     ): AirNowResponse
 
     /**
-     * 按项目契约查询指定城市的旧版天气预警。
+     * 按经纬度查询当前生效的天气预警。
      *
-     * @param cityId 和风天气城市 ID。
+     * @param latitude 纬度，最多两位小数。
+     * @param longitude 经度，最多两位小数。
      * @param lang 响应语言，默认中文。
-     * @return 含业务状态码和当前预警列表的响应。
+     * @return 查询地点的预警列表及无预警标记。
      */
-    @GET("v7/warning/now")
+    @GET("weatheralert/v1/current/{latitude}/{longitude}")
     suspend fun getWarnings(
-        @Query("location") cityId: String,
+        @Path("latitude") latitude: String,
+        @Path("longitude") longitude: String,
         @Query("lang") lang: String = "zh"
     ): WarningResponse
 }
+
+/**
+ * 将已保存的经度或纬度转为新版和风接口的路径参数。
+ *
+ * @receiver 以十进制度表示的坐标。
+ * @return 使用小数点分隔且保留两位小数的坐标文本。
+ */
+internal fun Double.toQWeatherCoordinate(): String = String.format(Locale.ROOT, "%.2f", this)
 
 /**
  * 绑定 Geo Host 的 Retrofit 接口，提供城市名称、拼音和坐标搜索。

@@ -22,7 +22,9 @@ import com.google.gson.stream.MalformedJsonException
 import com.skywhisper.weather.MainActivity
 import com.skywhisper.weather.SkyWhisperApp
 import com.skywhisper.weather.data.local.AppDatabase
+import com.skywhisper.weather.data.local.entity.SavedCityEntity
 import com.skywhisper.weather.data.remote.WeatherApiFactory
+import com.skywhisper.weather.data.remote.toQWeatherCoordinate
 import com.skywhisper.weather.data.remote.dto.weather.toDomain
 import com.skywhisper.weather.model.WeatherAlert
 import java.io.EOFException
@@ -56,7 +58,7 @@ class WeatherAlertWorker(context: Context, workerParams: WorkerParameters) :
             val city = (cities.firstOrNull { it.isDefault } ?: cities.firstOrNull())
                 ?: return Result.success()
             val alert = try {
-                fetchFirstAlert(city.cityId)
+                fetchFirstAlert(city)
             } catch (_: IOException) {
                 currentCoroutineContext().ensureActive()
                 // 短时断网可重试，持续不可达时等下一个周期，避免反复唤醒设备。
@@ -75,20 +77,20 @@ class WeatherAlertWorker(context: Context, workerParams: WorkerParameters) :
     }
 
     /**
-     * 查询指定城市的预警，并复用现有 DTO 映射校验业务码和转换正文。
+     * 使用已保存城市的坐标查询预警，并复用新版 DTO 映射。
      *
-     * @param cityId 和风天气城市 ID。
-     * @return 映射后的第一条预警，接口不可用、业务失败或列表为空时返回 null。
+     * @param city 包含经纬度的已保存城市。
+     * @return 映射后的第一条有效预警，接口不可用或列表为空时返回 null。
      * @throws IOException 请求遇到可能恢复的网络传输异常。
      * @throws CancellationException 查询协程被取消。
      */
-    private suspend fun fetchFirstAlert(cityId: String): WeatherAlert? {
+    private suspend fun fetchFirstAlert(city: SavedCityEntity): WeatherAlert? {
         val weatherApi = WeatherApiFactory.create()
         val response = try {
-            weatherApi.getWarnings(cityId)
+            weatherApi.getWarnings(city.lat.toQWeatherCoordinate(), city.lon.toQWeatherCoordinate())
         } catch (exception: Exception) {
             currentCoroutineContext().ensureActive()
-            // 旧版 /v7/warning/now 可能停服。HTTP 错误、空响应或解析异常按无预警处理。
+            // HTTP 错误、空响应或解析异常时跳过本次通知。
             // Retrofit 在非空响应类型收到空响应体时会抛出 KotlinNullPointerException。
             return when (exception) {
                 is HttpException, is JsonParseException, is MalformedJsonException,
@@ -96,8 +98,7 @@ class WeatherAlertWorker(context: Context, workerParams: WorkerParameters) :
                 else -> throw exception
             }
         }
-        // 映射器在业务码不为 200 时返回 null。
-        return response.toDomain()?.firstOrNull()
+        return response.toDomain().firstOrNull()
     }
 
     /**

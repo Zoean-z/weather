@@ -3,6 +3,7 @@ package com.skywhisper.weather.data.repository
 import com.skywhisper.weather.data.local.AppDatabase
 import com.skywhisper.weather.data.local.mapper.toDomain
 import com.skywhisper.weather.data.remote.WeatherApiService
+import com.skywhisper.weather.data.remote.toQWeatherCoordinate
 import com.skywhisper.weather.data.remote.dto.weather.toDomain
 import com.skywhisper.weather.data.remote.dto.weather.toEntities
 import com.skywhisper.weather.data.remote.dto.weather.toEntity
@@ -30,6 +31,7 @@ class WeatherRepositoryImpl(
     private val weatherApiService: WeatherApiService
 ) : WeatherRepository {
     private val weatherDao = database.weatherDao()
+    private val cityDao = database.cityDao()
 
     /**
      * 持续观察指定城市的天气快照并转换为领域模型。
@@ -60,6 +62,10 @@ class WeatherRepositoryImpl(
                     }
                 }
 
+                val city = checkNotNull(cityDao.getById(cityId)) { "请先添加要刷新的城市" }
+                val latitude = city.lat.toQWeatherCoordinate()
+                val longitude = city.lon.toQWeatherCoordinate()
+
                 coroutineScope {
                     // 先启动三个主请求，再启动附带请求，统一等待本次刷新的数据。
                     val nowRequest = async { weatherApiService.getWeatherNow(cityId) }
@@ -73,15 +79,15 @@ class WeatherRepositoryImpl(
                             "逐日预报暂不可用，请稍后重试"
                         }
                     }
-                    // 旧版空气质量和预警接口可能停服，缺失的数据按 null 合并。
+                    // 空气质量与预警暂不可用时，主数据仍可以刷新。
                     val airRequest = async {
                         readOptionalWeather {
-                            weatherApiService.getAirNow(cityId).takeIf { it.code == "200" }
+                            weatherApiService.getAirNow(latitude, longitude)
                         }
                     }
                     val warningRequest = async {
                         readOptionalWeather {
-                            weatherApiService.getWarnings(cityId).toDomain()?.firstOrNull()
+                            weatherApiService.getWarnings(latitude, longitude).toDomain().firstOrNull()
                         }
                     }
 

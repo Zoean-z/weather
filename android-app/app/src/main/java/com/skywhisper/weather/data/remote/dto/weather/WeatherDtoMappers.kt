@@ -12,8 +12,13 @@ import com.skywhisper.weather.model.HourlyForecast
 import com.skywhisper.weather.model.WeatherAlert
 import com.skywhisper.weather.model.WeatherNow
 import java.time.LocalDate
+import java.time.OffsetDateTime
+import kotlin.math.roundToInt
 
 private const val SUCCESS_CODE = "200"
+private const val HOURLY_FORECAST_COUNT = 24
+private const val DAILY_FORECAST_COUNT = 7
+private const val CHINA_AQI_CODE = "cn-mee"
 
 /**
  * 将成功的实时天气响应转换为 Room 缓存，可合并同一城市的空气质量和预警摘要。
@@ -21,9 +26,9 @@ private const val SUCCESS_CODE = "200"
  * @receiver 包含业务状态码及实时天气数据的响应。
  * @param cityId 本次查询使用的和风城市 ID。
  * @param updatedAt 本地缓存写入的 Unix 毫秒时间戳。
- * @param air 可选的同城空气质量响应，业务失败时忽略该响应。
- * @param warning 仓库选定的一条同城预警，只有标题和等级会写入实时天气表。
- * @return 保留气象数值原文的实时天气实体，业务失败或缺少观测时间时返回 null。
+ * @param air 可选的同城空气质量响应。
+ * @param warning 仓库选定的一条同城预警，正文随实况一起缓存。
+ * @return 实况响应有效时返回缓存实体，业务失败或关键字段无效时返回 null。
  */
 fun WeatherNowResponse.toEntity(
     cityId: String,
@@ -33,13 +38,17 @@ fun WeatherNowResponse.toEntity(
 ): WeatherNowCacheEntity? {
     if (code != SUCCESS_CODE) return null
     val observation = now ?: return null
-    // 缺少观测时间的实况不能刷新缓存时间，以免覆盖此前的有效记录。
-    val obsTime = observation.obsTime?.takeIf { it.isNotBlank() } ?: return null
-    val airNow = air?.takeIf { it.code == SUCCESS_CODE }?.now
-    // 文本列保留接口原文，由 LocalMappers 统一解析。AQI 列本身可空且为整数。
+    // 实况关键字段无效时保留此前的缓存。
+    val obsTime = observation.obsTime?.takeIf {
+        runCatching { OffsetDateTime.parse(it) }.isSuccess
+    } ?: return null
+    val temperature = observation.temp?.takeIf { it.trim().toIntOrNull() != null } ?: return null
+    val airNow = air?.indexes?.firstOrNull { it?.code == CHINA_AQI_CODE }
+    val aqi = airNow?.aqi?.takeIf { it in 0.0..500.0 }?.roundToInt()
+    // 文本列保留接口原文，由 LocalMappers 统一解析。
     return WeatherNowCacheEntity(
         cityId = cityId,
-        temp = observation.temp.orEmpty(),
+        temp = temperature,
         feelsLike = observation.feelsLike.orEmpty(),
         icon = observation.icon.orEmpty(),
         text = observation.text.orEmpty(),
@@ -49,10 +58,12 @@ fun WeatherNowResponse.toEntity(
         precip = observation.precip.orEmpty(),
         pressure = observation.pressure.orEmpty(),
         vis = observation.vis.orEmpty(),
-        aqi = airNow?.aqi?.trim()?.toIntOrNull(),
+        aqi = aqi,
         aqiCategory = airNow?.category?.takeIf { it.isNotBlank() },
         warningTitle = warning?.title,
         warningLevel = warning?.level,
+        warningTypeName = warning?.typeName,
+        warningText = warning?.text,
         obsTime = obsTime,
         updatedAt = updatedAt
     )
@@ -65,7 +76,7 @@ fun WeatherNowResponse.toEntity(
  * @param cityId 本次查询使用的和风城市 ID。
  * @param updatedAt 本地缓存写入的 Unix 毫秒时间戳。
  * @param air 可选的同城空气质量响应。
- * @return 实时天气领域模型，业务失败或缺少观测时间时返回 null。
+ * @return 实时天气领域模型，业务失败或关键字段无效时返回 null。
  */
 fun WeatherNowResponse.toDomain(
     cityId: String,
@@ -78,12 +89,14 @@ fun WeatherNowResponse.toDomain(
  *
  * @receiver 包含业务状态码及逐小时预报的响应。
  * @param cityId 预报所属的已保存城市 ID。
- * @return 含预报时间的逐小时缓存列表，业务失败或没有可用记录时返回 null。
+ * @return 24 条有效且时间不同的逐小时预报，响应不完整时返回 null。
  */
 fun HourlyResponse.toEntities(cityId: String): List<HourlyForecastCacheEntity>? {
     if (code != SUCCESS_CODE) return null
-    // 空预报不能作为一次有效刷新，否则 Room 的覆盖操作会清空旧记录。
-    return hourly?.mapNotNull { it?.toEntity(cityId) }?.takeIf { it.isNotEmpty() }
+    // 覆盖缓存前要求预报完整，避免少量有效记录清掉旧快照。
+    return hourly?.mapNotNull { it?.toEntity(cityId) }
+        ?.distinctBy { it.fxTime }
+        ?.takeIf { it.size == HOURLY_FORECAST_COUNT }
 }
 
 /**
@@ -91,7 +104,7 @@ fun HourlyResponse.toEntities(cityId: String): List<HourlyForecastCacheEntity>? 
  *
  * @receiver 包含业务状态码及逐小时预报的响应。
  * @param cityId 预报所属的城市 ID。
- * @return 逐小时领域模型列表，业务失败或没有可用记录时返回 null。
+ * @return 逐小时领域模型列表，响应不完整或业务失败时返回 null。
  */
 fun HourlyResponse.toDomain(cityId: String): List<HourlyForecast>? =
     toEntities(cityId)?.map { it.toDomain() }
@@ -101,11 +114,13 @@ fun HourlyResponse.toDomain(cityId: String): List<HourlyForecast>? =
  *
  * @receiver 包含业务状态码及逐日预报的响应。
  * @param cityId 预报所属的已保存城市 ID。
- * @return 含预报日期的逐日缓存列表，业务失败或没有可用记录时返回 null。
+ * @return 7 条有效且日期不同的逐日预报，响应不完整时返回 null。
  */
 fun DailyResponse.toEntities(cityId: String): List<DailyForecastCacheEntity>? {
     if (code != SUCCESS_CODE) return null
-    return daily?.mapNotNull { it?.toEntity(cityId) }?.takeIf { it.isNotEmpty() }
+    return daily?.mapNotNull { it?.toEntity(cityId) }
+        ?.distinctBy { it.fxDate }
+        ?.takeIf { it.size == DAILY_FORECAST_COUNT }
 }
 
 /**
@@ -114,7 +129,7 @@ fun DailyResponse.toEntities(cityId: String): List<DailyForecastCacheEntity>? {
  * @receiver 包含业务状态码及逐日预报的响应。
  * @param cityId 预报所属的城市 ID。
  * @param today 判断今天和明天的基准日期，默认使用设备本地日期。
- * @return 逐日领域模型列表，业务失败或没有可用记录时返回 null。
+ * @return 逐日领域模型列表，响应不完整或业务失败时返回 null。
  */
 fun DailyResponse.toDomain(
     cityId: String,
@@ -122,14 +137,18 @@ fun DailyResponse.toDomain(
 ): List<DailyForecast>? = toEntities(cityId)?.map { it.toDomain(today) }
 
 /**
- * 将成功的预警响应完整映射为预警领域模型。
+ * 将现行预警映射为领域模型，剔除已撤销或被更新替代的预警。
  *
- * @receiver 包含业务状态码及天气预警的响应。
- * @return 预警领域模型列表，无预警时为空列表，业务失败或缺少列表时返回 null。
+ * @receiver 新版和风天气预警响应。
+ * @return 可展示的预警列表，无预警时返回空列表。
  */
-fun WarningResponse.toDomain(): List<WeatherAlert>? {
-    if (code != SUCCESS_CODE) return null
-    return warning?.mapNotNull { it?.toDomain() }
+fun WarningResponse.toDomain(): List<WeatherAlert> {
+    if (metadata?.zeroResult == true) return emptyList()
+    val candidates = alerts.orEmpty().filterNotNull()
+    val replacedIds = candidates.flatMap { it.messageType?.supersedes.orEmpty() }.toSet()
+    return candidates
+        .filter { it.messageType?.code != "cancel" && it.id !in replacedIds }
+        .mapNotNull { it.toDomain() }
 }
 
 /**
@@ -159,14 +178,17 @@ fun CityLookupResponse.toEntities(
  *
  * @receiver 单条和风逐小时预报。
  * @param cityId 预报所属的城市 ID。
- * @return 待写入 Room 的逐小时预报缓存记录，缺少预报时间时返回 null。
+ * @return 待写入 Room 的逐小时预报缓存记录，时间或温度无效时返回 null。
  */
 private fun HourlyDto.toEntity(cityId: String): HourlyForecastCacheEntity? {
-    val forecastTime = fxTime?.takeIf { it.isNotBlank() } ?: return null
+    val forecastTime = fxTime?.takeIf {
+        runCatching { OffsetDateTime.parse(it) }.isSuccess
+    } ?: return null
+    val temperature = temp?.takeIf { it.trim().toIntOrNull() != null } ?: return null
     return HourlyForecastCacheEntity(
         cityId = cityId,
         fxTime = forecastTime,
-        temp = temp.orEmpty(),
+        temp = temperature,
         icon = icon.orEmpty(),
         text = text.orEmpty(),
         humidity = humidity.orEmpty(),
@@ -179,15 +201,19 @@ private fun HourlyDto.toEntity(cityId: String): HourlyForecastCacheEntity? {
  *
  * @receiver 单条和风逐日预报。
  * @param cityId 预报所属的城市 ID。
- * @return 待写入 Room 的逐日预报缓存记录，缺少预报日期时返回 null。
+ * @return 待写入 Room 的逐日预报缓存记录，日期或温度无效时返回 null。
  */
 private fun DailyDto.toEntity(cityId: String): DailyForecastCacheEntity? {
-    val forecastDate = fxDate?.takeIf { it.isNotBlank() } ?: return null
+    val forecastDate = fxDate?.takeIf {
+        runCatching { LocalDate.parse(it) }.isSuccess
+    } ?: return null
+    val high = tempMax?.takeIf { it.trim().toIntOrNull() != null } ?: return null
+    val low = tempMin?.takeIf { it.trim().toIntOrNull() != null } ?: return null
     return DailyForecastCacheEntity(
         cityId = cityId,
         fxDate = forecastDate,
-        tempMax = tempMax.orEmpty(),
-        tempMin = tempMin.orEmpty(),
+        tempMax = high,
+        tempMin = low,
         iconDay = iconDay.orEmpty(),
         textDay = textDay.orEmpty(),
         textNight = textNight.orEmpty(),
@@ -199,14 +225,15 @@ private fun DailyDto.toEntity(cityId: String): DailyForecastCacheEntity? {
 }
 
 /**
- * 将单条预警映射到冻结领域模型，兼容新旧预警等级字段。
+ * 将单条新版预警映射到冻结领域模型。
  *
  * @receiver 单条和风预警数据。
- * @return 含标题、等级、类型和正文的预警领域模型。
+ * @return 含标题、等级、类型和正文的预警，标题缺失时返回 null。
  */
-private fun WarningDto.toDomain(): WeatherAlert {
-    // 和风 v7.1 可将旧 level 留空，使用 severityColor 补齐领域模型的颜色等级。
-    val alertLevel = level?.takeIf { it.isNotBlank() } ?: when (severityColor?.trim()?.lowercase()) {
+private fun WarningDto.toDomain(): WeatherAlert? {
+    val title = headline?.takeIf { it.isNotBlank() } ?: return null
+    val colorCode = color?.code?.trim()
+    val alertLevel = when (colorCode?.lowercase()) {
         "white" -> "白色"
         "blue" -> "蓝色"
         "green" -> "绿色"
@@ -214,9 +241,9 @@ private fun WarningDto.toDomain(): WeatherAlert {
         "orange" -> "橙色"
         "red" -> "红色"
         "black" -> "黑色"
-        else -> severityColor.orEmpty()
+        else -> colorCode.orEmpty()
     }
-    return WeatherAlert(title.orEmpty(), alertLevel, typeName.orEmpty(), text.orEmpty())
+    return WeatherAlert(title, alertLevel, eventType?.name.orEmpty(), description.orEmpty())
 }
 
 /**

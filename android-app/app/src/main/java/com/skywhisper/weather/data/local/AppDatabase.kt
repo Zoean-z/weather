@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.skywhisper.weather.data.local.dao.AiAdviceDao
 import com.skywhisper.weather.data.local.dao.CityDao
 import com.skywhisper.weather.data.local.dao.WeatherDao
@@ -24,7 +26,7 @@ import com.skywhisper.weather.data.local.entity.WeatherNowCacheEntity
         DailyForecastCacheEntity::class,
         AiAdviceCacheEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -56,6 +58,20 @@ abstract class AppDatabase : RoomDatabase() {
         /** Room 持久化数据库文件名。 */
         const val DATABASE_NAME = "skywhisper_local.db"
 
+        /** 为旧版缓存补齐预警正文和类型，保留已关注城市与所有已有缓存。 */
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            /**
+             * 为实时天气缓存加上可空的预警详情列。
+             *
+             * @param database 正在升级的本地 SQLite 数据库。
+             * @return 完成后返回 Unit。
+             */
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE weather_now_cache ADD COLUMN warning_type_name TEXT")
+                database.execSQL("ALTER TABLE weather_now_cache ADD COLUMN warning_text TEXT")
+            }
+        }
+
         @Volatile
         private var instance: AppDatabase? = null
 
@@ -72,7 +88,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     DATABASE_NAME
-                ).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
             }
     }
 }
