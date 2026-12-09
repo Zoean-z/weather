@@ -69,8 +69,8 @@ val photoRepository: PhotoRepository by lazy {
 }
 
 val aiAdviceRepository: AiAdviceRepository by lazy {
-    // C 并行开发阶段使用 SharedPreferences 缓存，不依赖 B 尚未合并的 Room DAO
-    AiAdviceRepositoryImpl(backendApi, appContext)
+    // 使用成员 B 已合入的 Room AiAdviceDao 缓存，与 AppContainer 的 TODO 完全一致
+    AiAdviceRepositoryImpl(backendApi, database.aiAdviceDao())
 }
 ```
 
@@ -79,4 +79,4 @@ val aiAdviceRepository: AiAdviceRepository by lazy {
 1. 模拟器访问本机后端使用 `http://10.0.2.2:8000`；真机改为电脑局域网 IP，并放行 Windows 防火墙 8000 端口。
 2. `BACKEND_BASE_URL` 只需填服务根地址，`BackendApiFactory` 会自动补 `/api/v1/`。
 3. 实景图片 URL 由 `PhotoRepositoryImpl` 统一拼接，UI 直接使用 `LivePhoto.imageUrl` 即可。
-4. 若后续答辩要求 AI 建议必须写入 Room，可让 B 提供 `AiAdviceDao`，再由 C 新增 `RoomAiAdviceCache` 适配器并替换装配，不影响现有接口。
+4. C 已提供 `RoomAiAdviceCache` 适配器，联调时直接使用 `database.aiAdviceDao()`；`PrefsAiAdviceCache` 仅作为脱离 Room 的独立调试兜底。

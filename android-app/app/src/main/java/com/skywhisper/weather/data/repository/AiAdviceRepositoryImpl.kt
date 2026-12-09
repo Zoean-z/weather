@@ -2,6 +2,9 @@ package com.skywhisper.weather.data.repository
 
 import android.content.Context
 import com.google.gson.Gson
+import com.skywhisper.weather.data.local.dao.AiAdviceDao
+import com.skywhisper.weather.data.local.mapper.toDomain
+import com.skywhisper.weather.data.local.mapper.toEntity
 import com.skywhisper.weather.data.remote.BackendApiService
 import com.skywhisper.weather.data.remote.dto.backend.AiAdviceRequestDto
 import com.skywhisper.weather.data.remote.dto.backend.requireData
@@ -16,8 +19,9 @@ import kotlinx.coroutines.flow.update
 /**
  * AI 生活建议本地缓存抽象。
  *
- * 这样定义的好处：并行开发阶段由成员 C 自己提供 DataStore/SharedPreferences 实现，
- * 不依赖成员 B 尚未合并的 Room AiAdviceDao；后续如需写入 Room，只需新增一个适配器实现。
+ * 提供两种实现：
+ * - [RoomAiAdviceCache]：联调主路径，复用成员 B 的 Room AiAdviceDao；
+ * - [PrefsAiAdviceCache]：轻量兜底，便于脱离 Room 单独调试。
  */
 interface AiAdviceCache {
     /** 观察指定城市的最新缓存建议。 */
@@ -64,6 +68,23 @@ class PrefsAiAdviceCache(context: Context) : AiAdviceCache {
 }
 
 /**
+ * 基于 Room AiAdviceDao 的缓存实现（与成员 B 的本地数据库联调主路径）。
+ *
+ * 复用 B 已实现的 AiAdviceCacheEntity 与 LocalMappers：
+ * - 读取时把 Entity 转回领域模型，并恢复 isFallback 标记；
+ * - 写入时把领域模型转为 Entity，保证与 Room 表结构一致。
+ */
+class RoomAiAdviceCache(private val adviceDao: AiAdviceDao) : AiAdviceCache {
+
+    override fun observe(cityId: String): Flow<AiAdvice?> =
+        adviceDao.observeByCityId(cityId).map { entity -> entity?.toDomain() }
+
+    override suspend fun put(advice: AiAdvice) {
+        adviceDao.upsert(advice.toEntity())
+    }
+}
+
+/**
  * 大模型智能生活建议仓库实现（负责人：成员 C）。
  *
  * 请求发出前会把 [WeatherBundle] 转换成后端约定的扁平字段；
@@ -76,8 +97,16 @@ class AiAdviceRepositoryImpl(
 ) : AiAdviceRepository {
 
     /**
+     * 联调构造器：直接传入成员 B 的 Room DAO，与 AppContainer 的 TODO 完全一致。
+     */
+    constructor(api: BackendApiService, adviceDao: AiAdviceDao) : this(
+        api = api,
+        cache = RoomAiAdviceCache(adviceDao)
+    )
+
+    /**
      * 便捷构造器：成员 A 在 AppContainer 中可直接传入 applicationContext，
-     * 无需手动创建缓存对象。
+     * 无需手动创建缓存对象（适用于未接入 Room 的独立调试）。
      */
     constructor(api: BackendApiService, context: Context) : this(
         api = api,
