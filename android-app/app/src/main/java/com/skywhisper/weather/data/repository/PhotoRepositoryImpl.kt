@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import android.util.Log
 import com.skywhisper.weather.BuildConfig
 import com.skywhisper.weather.data.remote.BackendApiService
 import com.skywhisper.weather.data.remote.dto.backend.PhotoDto
@@ -100,6 +101,8 @@ class PhotoRepositoryImpl(
         ).requireData()
 
         photo.toLivePhoto()
+    }.onFailure { error ->
+        Log.e(TAG, "uploadPhoto failed: ${error.message}", error)
     }
 
     override suspend fun toggleLike(photoId: Long): Result<Pair<Boolean, Int>> = runBackendCall {
@@ -174,10 +177,12 @@ class PhotoRepositoryImpl(
     ): ByteArray {
         val resolver = context.contentResolver
 
+        // 先把 Content URI 完整读入内存，避免部分系统相册返回的流不支持重复读取或边界解码
+        val sourceBytes = readImageBytes(context, uri)
+        Log.d(TAG, "compress uri=$uri mime=${resolver.getType(uri)} sourceBytes=${sourceBytes.size}")
+
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, bounds)
-        } ?: throw IOException("无法读取所选图片")
+        BitmapFactory.decodeByteArray(sourceBytes, 0, sourceBytes.size, bounds)
 
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
             throw IOException("无法解析所选图片")
@@ -194,9 +199,12 @@ class PhotoRepositoryImpl(
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
 
-        var bitmap = resolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, decodeOptions)
-        } ?: throw IOException("无法解码所选图片")
+        var bitmap = BitmapFactory.decodeByteArray(
+            sourceBytes,
+            0,
+            sourceBytes.size,
+            decodeOptions
+        ) ?: throw IOException("无法解码所选图片")
 
         bitmap = applyExifRotation(context, uri, bitmap)
         bitmap = scaleDownIfNeeded(bitmap, 1920)
@@ -234,6 +242,39 @@ class PhotoRepositoryImpl(
 
         bitmap.recycle()
         return result
+    }
+
+    /**
+     * 读取 Content URI 的全部字节。
+     *
+     * @param context 用于访问 ContentResolver 的上下文
+     * @param uri 相册或拍照返回的 Content URI
+     * @param maxSourceBytes 读取上限，防止异常文件导致内存占用过高
+     * @return 图片原始字节
+     */
+    private fun readImageBytes(
+        context: Context,
+        uri: Uri,
+        maxSourceBytes: Int = 40 * 1024 * 1024
+    ): ByteArray {
+        val resolver = context.contentResolver
+        val input = resolver.openInputStream(uri)
+            ?: throw IOException("无法打开所选图片")
+        return input.use { stream ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(8 * 1024)
+            var total = 0
+            while (true) {
+                val read = stream.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > maxSourceBytes) {
+                    throw IOException("图片文件过大，请选择 40MB 以内的图片")
+                }
+                output.write(buffer, 0, read)
+            }
+            output.toByteArray()
+        }
     }
 
     /**
@@ -304,5 +345,9 @@ class PhotoRepositoryImpl(
             bitmap.recycle()
         }
         return scaled
+    }
+
+    private companion object {
+        const val TAG = "PhotoRepositoryImpl"
     }
 }

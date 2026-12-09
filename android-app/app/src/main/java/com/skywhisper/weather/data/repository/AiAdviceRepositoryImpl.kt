@@ -11,9 +11,12 @@ import com.skywhisper.weather.data.remote.dto.backend.requireData
 import com.skywhisper.weather.data.remote.dto.backend.runBackendCall
 import com.skywhisper.weather.model.AiAdvice
 import com.skywhisper.weather.model.WeatherBundle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 
 /**
@@ -97,6 +100,14 @@ class AiAdviceRepositoryImpl(
 ) : AiAdviceRepository {
 
     /**
+     * 本次进程内最近生成的建议。
+     *
+     * 作用：即使 Room 缓存写入失败（例如 Mock 预览模式下城市尚未写入 saved_cities），
+     * 也能让 A 的 AI 页面通过 observeCachedAdvice 立即拿到刚生成的结果，避免一直转圈。
+     */
+    private val latestGeneratedAdvice = MutableStateFlow<Map<String, AiAdvice>>(emptyMap())
+
+    /**
      * 联调构造器：直接传入成员 B 的 Room DAO，与 AppContainer 的 TODO 完全一致。
      */
     constructor(api: BackendApiService, adviceDao: AiAdviceDao) : this(
@@ -114,7 +125,10 @@ class AiAdviceRepositoryImpl(
     )
 
     override fun observeCachedAdvice(cityId: String): Flow<AiAdvice?> =
-        cache.observe(cityId)
+        merge(
+            cache.observe(cityId),
+            latestGeneratedAdvice.map { cacheMap -> cacheMap[cityId] }
+        ).distinctUntilChanged()
 
     override suspend fun generateAdvice(
         bundle: WeatherBundle,
@@ -154,7 +168,16 @@ class AiAdviceRepositoryImpl(
             updatedAt = System.currentTimeMillis()
         )
 
-        cache.put(advice)
+        // 先更新进程内流，确保 UI 立即拿到结果；再尝试持久化到 Room/Preferences
+        latestGeneratedAdvice.update { cacheMap -> cacheMap + (advice.cityId to advice) }
+
+        try {
+            cache.put(advice)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // 缓存失败（如 Mock 预览模式下城市尚未写入 Room）不应阻断本次建议展示
+        }
         advice
     }
 
