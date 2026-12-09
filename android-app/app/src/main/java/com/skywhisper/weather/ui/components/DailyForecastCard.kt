@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.skywhisper.weather.model.DailyForecast
+import com.skywhisper.weather.ui.settings.displayTemp
 import com.skywhisper.weather.ui.theme.weatherIconFor
 import com.skywhisper.weather.ui.theme.weatherIconTint
 
@@ -39,6 +40,7 @@ import com.skywhisper.weather.ui.theme.weatherIconTint
 @Composable
 fun DailyForecastCard(
     daily: List<DailyForecast>,
+    useFahrenheit: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     if (daily.isEmpty()) return
@@ -108,7 +110,7 @@ fun DailyForecastCard(
 
                 // 最低温
                 Text(
-                    text = "${item.tempMin}°",
+                    text = "${displayTemp(item.tempMin, useFahrenheit)}°",
                     color = Color.White.copy(alpha = 0.72f),
                     fontSize = 13.sp,
                     textAlign = TextAlign.End,
@@ -143,7 +145,7 @@ fun DailyForecastCard(
 
                 // 最高温
                 Text(
-                    text = "${item.tempMax}°",
+                    text = "${displayTemp(item.tempMax, useFahrenheit)}°",
                     color = Color.White,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,

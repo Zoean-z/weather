@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.skywhisper.weather.model.HourlyForecast
+import com.skywhisper.weather.ui.settings.displayTemp
 import com.skywhisper.weather.ui.theme.weatherIconFor
 import com.skywhisper.weather.ui.theme.weatherIconTint
 
@@ -60,6 +61,7 @@ import com.skywhisper.weather.ui.theme.weatherIconTint
 fun HourlyTrendChart(
     hourly: List<HourlyForecast>,
     sunsetTime: String? = null,
+    useFahrenheit: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     if (hourly.isEmpty()) return
@@ -93,7 +95,7 @@ fun HourlyTrendChart(
             val current = hourly.getOrNull(selectedIndex)
             if (current != null) {
                 Text(
-                    text = "${current.hourLabel} · ${current.text} ${current.temp}° · 湿度${current.humidity}%",
+                    text = "${current.hourLabel} · ${current.text} ${displayTemp(current.temp, useFahrenheit)}° · 湿度${current.humidity}%",
                     color = Color.White.copy(alpha = 0.72f),
                     fontSize = 12.sp
                 )
@@ -264,7 +266,7 @@ fun HourlyTrendChart(
                             verticalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "${item.temp}°",
+                                text = "${displayTemp(item.temp, useFahrenheit)}°",
                                 color = if (isSelected) Color.White else Color.White.copy(alpha = 0.80f),
                                 fontSize = if (isSelected) 15.sp else 13.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium

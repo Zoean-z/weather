@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.skywhisper.weather.model.DailyForecast
 import com.skywhisper.weather.model.WeatherNow
+import com.skywhisper.weather.ui.settings.displayTemp
+import com.skywhisper.weather.ui.settings.tempUnitSymbol
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -56,6 +58,7 @@ import kotlin.math.sin
 fun BentoMetricGrid(
     now: WeatherNow,
     today: DailyForecast?,
+    useFahrenheit: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -69,6 +72,7 @@ fun BentoMetricGrid(
         ) {
             FeelsLikeCard(
                 feelsLike = now.feelsLike,
+                useFahrenheit = useFahrenheit,
                 modifier = Modifier.weight(1f)
             )
             WindCompassCard(
@@ -140,7 +144,11 @@ private fun MetricHeader(title: String, icon: ImageVector) {
 
 /** 体感温度光谱卡 */
 @Composable
-private fun FeelsLikeCard(feelsLike: Int, modifier: Modifier = Modifier) {
+private fun FeelsLikeCard(
+    feelsLike: Int,
+    useFahrenheit: Boolean,
+    modifier: Modifier = Modifier
+) {
     val fraction by animateFloatAsState(
         targetValue = ((feelsLike + 15f) / 55f).coerceIn(0.05f, 0.95f),
         animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy),
@@ -194,7 +202,7 @@ private fun FeelsLikeCard(feelsLike: Int, modifier: Modifier = Modifier) {
             verticalAlignment = Alignment.Bottom
         ) {
             Text(
-                text = "${feelsLike}°C",
+                text = "${displayTemp(feelsLike, useFahrenheit)}${tempUnitSymbol(useFahrenheit)}",
                 color = Color.White,
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Medium,

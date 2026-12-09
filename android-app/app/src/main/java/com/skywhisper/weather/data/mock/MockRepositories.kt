@@ -418,12 +418,13 @@ class MockAiAdviceRepository : AiAdviceRepository {
         val cityName = bundle.city.name
         val wind = "${now?.windDir ?: "微风"}${now?.windScale ?: "2"}级"
 
-        val prefTip = when (preferenceTag) {
-            "怕冷星人" -> "考虑到您偏怕冷，建议比常规多添一层保暖内搭并随身带暖手宝。"
-            "骑行通勤" -> "骑行风寒效应明显，务必佩戴防风手套、护耳和挡风外层。"
-            "户外运动" -> "建议采用速干内层 + 轻便防风夹克，运动后及时擦汗换衣避免受凉。"
-            "亲子出行" -> "带孩子外出建议选择洋葱式穿法方便穿脱，并准备温水与防风帽。"
-            else -> "整体温差变化明显，早晚外出注意适时添减衣物。"
+        val prefTip = when {
+            preferenceTag == "怕冷星人" -> "考虑到您偏怕冷，建议比常规多添一层保暖内搭并随身带暖手宝。"
+            preferenceTag == "骑行通勤" -> "骑行风寒效应明显，务必佩戴防风手套、护耳和挡风外层。"
+            preferenceTag == "户外运动" -> "建议采用速干内层 + 轻便防风夹克，运动后及时擦汗换衣避免受凉。"
+            preferenceTag == "亲子出行" -> "带孩子外出建议选择洋葱式穿法方便穿脱，并准备温水与防风帽。"
+            preferenceTag == "默认通用" -> "整体温差变化明显，早晚外出注意适时添减衣物。"
+            else -> "针对您提到的「$preferenceTag」场景，建议兼顾保暖与行动便利，采用易穿脱的分层穿搭，并提前备好防风/遮阳配件。"
         }
 
         val advice = AiAdvice(

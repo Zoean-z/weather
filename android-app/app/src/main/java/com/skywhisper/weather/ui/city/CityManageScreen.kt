@@ -65,6 +65,8 @@ import com.skywhisper.weather.model.WeatherBundle
 import com.skywhisper.weather.model.WeatherCondition
 import com.skywhisper.weather.ui.components.WeatherBackdrop
 import com.skywhisper.weather.ui.components.bouncyClickable
+import com.skywhisper.weather.ui.settings.displayTemp
+import com.skywhisper.weather.ui.settings.tempUnitSymbol
 import kotlinx.coroutines.launch
 
 /**
@@ -81,6 +83,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun CityManageScreen(
     viewModel: CityViewModel,
+    useFahrenheit: Boolean = false,
     onBack: () -> Unit,
     onOpenSearch: () -> Unit,
     onSelectCity: (Int) -> Unit,
@@ -225,6 +228,7 @@ fun CityManageScreen(
                     AtmosphericCityCard(
                         city = city,
                         bundle = bundle,
+                        useFahrenheit = useFahrenheit,
                         editMode = editMode,
                         canDelete = canDelete,
                         sharedTransitionScope = sharedTransitionScope,
@@ -265,6 +269,7 @@ fun CityManageScreen(
 private fun AtmosphericCityCard(
     city: City,
     bundle: WeatherBundle?,
+    useFahrenheit: Boolean,
     editMode: Boolean,
     canDelete: Boolean,
     sharedTransitionScope: SharedTransitionScope,
@@ -355,11 +360,12 @@ private fun AtmosphericCityCard(
                             }
                         }
                         Spacer(modifier = Modifier.height(6.dp))
+                        val unit = tempUnitSymbol(useFahrenheit)
                         Text(
                             text = buildString {
                                 append(now?.text ?: "加载中")
                                 if (today != null) {
-                                    append("  ${today.tempMin} ~ ${today.tempMax}°C")
+                                    append("  ${displayTemp(today.tempMin, useFahrenheit)} ~ ${displayTemp(today.tempMax, useFahrenheit)}$unit")
                                 }
                             },
                             color = Color.White.copy(alpha = 0.88f),
@@ -394,7 +400,7 @@ private fun AtmosphericCityCard(
                         }
 
                         Text(
-                            text = now?.let { "${it.temp}°C" } ?: "--°",
+                            text = now?.let { "${displayTemp(it.temp, useFahrenheit)}${tempUnitSymbol(useFahrenheit)}" } ?: "--°",
                             color = Color.White,
                             fontSize = 34.sp,
                             fontWeight = FontWeight.Light

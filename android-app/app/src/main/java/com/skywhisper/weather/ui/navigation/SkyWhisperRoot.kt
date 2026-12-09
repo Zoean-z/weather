@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,6 +52,9 @@ import com.skywhisper.weather.ui.community.CommunityViewModel
 import com.skywhisper.weather.ui.community.PhotoUploadScreen
 import com.skywhisper.weather.ui.components.FloatingBottomDock
 import com.skywhisper.weather.ui.components.WeatherBackdrop
+import com.skywhisper.weather.ui.settings.AppSettingsStore
+import com.skywhisper.weather.ui.settings.SETTINGS_ROUTE
+import com.skywhisper.weather.ui.settings.SettingsScreen
 import com.skywhisper.weather.ui.weather.WeatherScreen
 import com.skywhisper.weather.ui.weather.WeatherViewModel
 
@@ -133,6 +137,10 @@ fun SkyWhisperRoot(container: AppContainer) {
         }
     )
 
+    val context = LocalContext.current
+    val settingsStore = remember(context) { AppSettingsStore(context) }
+    val appSettings by settingsStore.settings.collectAsStateWithLifecycle()
+
     val weatherState by weatherViewModel.uiState.collectAsStateWithLifecycle()
     val cities = weatherState.cities
 
@@ -167,7 +175,8 @@ fun SkyWhisperRoot(container: AppContainer) {
             // - 在实景/AI/发布/登录页时由本层统一渲染动态气象粒子，实现跨 Tab 丝滑无断层
             WeatherBackdrop(
                 condition = activeCondition,
-                enableParticles = !isSharedTransitionActive &&
+                enableParticles = appSettings.enableParticles &&
+                    !isSharedTransitionActive &&
                     currentRoute != Routes.WEATHER &&
                     currentRoute != Routes.CITY_MANAGE &&
                     currentRoute != Routes.CITY_SEARCH,
@@ -208,10 +217,12 @@ fun SkyWhisperRoot(container: AppContainer) {
                         viewModel = weatherViewModel,
                         pagerState = weatherPagerState,
                         sharedCityId = resolvedSharedCityId,
+                        settings = appSettings,
                         onOpenCityManage = {
                             transitionCityId = activeCity?.cityId.orEmpty()
                             navController.navigate(Routes.CITY_MANAGE)
                         },
+                        onOpenSettings = { navController.navigate(SETTINGS_ROUTE) },
                         onOpenAiAdvice = {
                             navController.navigate(Routes.AI_ADVICE) {
                                 popUpTo(Routes.WEATHER) { saveState = true }
@@ -260,7 +271,8 @@ fun SkyWhisperRoot(container: AppContainer) {
                     AiAdviceScreen(
                         viewModel = aiAdviceViewModel,
                         bundle = activeBundle,
-                        weatherCondition = activeCondition
+                        weatherCondition = activeCondition,
+                        useFahrenheit = appSettings.useFahrenheit
                     )
                 }
 
@@ -274,6 +286,7 @@ fun SkyWhisperRoot(container: AppContainer) {
                 ) {
                     CityManageScreen(
                         viewModel = cityViewModel,
+                        useFahrenheit = appSettings.useFahrenheit,
                         onBack = {
                             transitionCityId = activeCity?.cityId.orEmpty()
                             navController.popBackStack()
@@ -345,6 +358,28 @@ fun SkyWhisperRoot(container: AppContainer) {
                     AuthScreen(
                         weatherCondition = activeCondition,
                         viewModel = communityViewModel,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                // 8. 轻量系统设置页（独立路由，零改动冻结契约）
+                composable(
+                    route = SETTINGS_ROUTE,
+                    enterTransition = {
+                        slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 4 } + fadeIn(tween(220))
+                    },
+                    popExitTransition = {
+                        slideOutHorizontally(tween(220)) { it / 4 } + fadeOut(tween(180))
+                    }
+                ) {
+                    SettingsScreen(
+                        settings = appSettings,
+                        currentCityName = activeCity?.name ?: "北京",
+                        onToggleFahrenheit = settingsStore::setUseFahrenheit,
+                        onToggleParticles = settingsStore::setEnableParticles,
+                        onToggleAlerts = settingsStore::setEnableAlertNotifications,
+                        onSaveBackendUrl = settingsStore::updateBackendBaseUrl,
+                        onResetBackendUrl = settingsStore::resetBackendBaseUrl,
                         onBack = { navController.popBackStack() }
                     )
                 }

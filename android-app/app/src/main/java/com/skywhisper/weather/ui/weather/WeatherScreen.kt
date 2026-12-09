@@ -36,7 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -71,6 +71,9 @@ import com.skywhisper.weather.ui.components.GlassCircleButton
 import com.skywhisper.weather.ui.components.GlassPill
 import com.skywhisper.weather.ui.components.HourlyTrendChart
 import com.skywhisper.weather.ui.components.WeatherBackdrop
+import com.skywhisper.weather.ui.settings.AppSettings
+import com.skywhisper.weather.ui.settings.displayTemp
+import com.skywhisper.weather.ui.settings.tempUnitSymbol
 import com.skywhisper.weather.ui.theme.atmosphereFor
 import com.skywhisper.weather.ui.theme.lerpAtmosphere
 import kotlinx.coroutines.delay
@@ -93,7 +96,9 @@ fun WeatherScreen(
     viewModel: WeatherViewModel,
     pagerState: PagerState,
     sharedCityId: String,
+    settings: AppSettings,
     onOpenCityManage: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenAiAdvice: () -> Unit,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope
@@ -150,11 +155,11 @@ fun WeatherScreen(
                     clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(20.dp))
                 )
         ) {
-            // 底层动态气象背景（转场期间暂停粒子让 GPU 专注 60fps 胶囊形变）
+            // 底层动态气象背景（转场期间或省电模式下暂停粒子）
             WeatherBackdrop(
                 condition = currentCondition,
                 atmosphere = blendedAtmosphere,
-                enableParticles = !isTransitionActive
+                enableParticles = settings.enableParticles && !isTransitionActive
             )
 
             Column(
@@ -197,12 +202,10 @@ fun WeatherScreen(
                         )
                     }
 
-                    GlassCircleButton(
-                        onClick = { viewModel.refreshCity(cities[currentPage].cityId, forceRefresh = true) }
-                    ) {
+                    GlassCircleButton(onClick = onOpenSettings) {
                         Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "刷新天气",
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "系统设置",
                             tint = Color.White,
                             modifier = Modifier.size(20.dp)
                         )
@@ -267,6 +270,7 @@ fun WeatherScreen(
                             CityWeatherContent(
                                 bundle = bundle,
                                 advice = advice,
+                                useFahrenheit = settings.useFahrenheit,
                                 onAlertClick = { activeAlertDialog = it },
                                 onTipClick = onOpenAiAdvice
                             )
@@ -300,12 +304,14 @@ fun WeatherScreen(
 private fun CityWeatherContent(
     bundle: WeatherBundle,
     advice: AiAdvice?,
+    useFahrenheit: Boolean,
     onAlertClick: (WeatherAlert) -> Unit,
     onTipClick: () -> Unit
 ) {
     val now = bundle.now ?: return
     val today = bundle.daily.firstOrNull()
     val scrollState = rememberScrollState()
+    val unit = tempUnitSymbol(useFahrenheit)
 
     BoxWithConstraints(
         modifier = Modifier.fillMaxSize(),
@@ -313,9 +319,9 @@ private fun CityWeatherContent(
     ) {
         val isCompact = maxWidth < 380.dp
         val heroTempSize = when {
-            maxWidth < 360.dp -> 68.sp
-            maxWidth < 420.dp -> 84.sp
-            else -> 94.sp
+            maxWidth < 360.dp -> 98.sp
+            maxWidth < 420.dp -> 114.sp
+            else -> 124.sp
         }
         val horizontalPad = if (isCompact) 14.dp else 18.dp
 
@@ -328,16 +334,18 @@ private fun CityWeatherContent(
                 .padding(bottom = 124.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Row(
+            // 左上角竖向堆叠迷你状态胶囊（参考旗舰气象排版，清晰不拥挤）
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalAlignment = Alignment.Start
             ) {
                 now.aqi?.let { aqi ->
                     GlassPill(contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
                         Text(
-                            text = "AQI $aqi ${now.aqiCategory.orEmpty()}",
+                            text = "AQI  $aqi · ${now.aqiCategory.orEmpty()}",
                             color = Color.White,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
@@ -353,7 +361,7 @@ private fun CityWeatherContent(
                     }
                     GlassPill(contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
                         Text(
-                            text = "UV $uvText",
+                            text = "UV  $uvText",
                             color = Color.White,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
@@ -394,54 +402,67 @@ private fun CityWeatherContent(
                 }
             }
 
-            Spacer(modifier = Modifier.height(if (isCompact) 18.dp else 28.dp))
+            Spacer(modifier = Modifier.height(if (isCompact) 22.dp else 32.dp))
 
+            // 天气状况与今日温度区间
             Text(
                 text = buildString {
                     append(now.text)
                     if (today != null) {
-                        append("  ${today.tempMin}° ~ ${today.tempMax}°C")
+                        append("  ${displayTemp(today.tempMin, useFahrenheit)} ~ ${displayTemp(today.tempMax, useFahrenheit)}$unit")
                     }
                 },
-                color = Color.White.copy(alpha = 0.92f),
-                fontSize = 15.sp,
+                color = Color.White.copy(alpha = 0.94f),
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Normal
             )
 
+            Spacer(modifier = Modifier.height(2.dp))
+
+            // 旗舰超大号居中温度 + 右侧单位与体感温度
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
                 Text(
-                    text = "${now.temp}",
+                    text = "${displayTemp(now.temp, useFahrenheit)}",
                     color = Color.White,
                     fontSize = heroTempSize,
-                    fontWeight = FontWeight.Light,
-                    letterSpacing = (-2).sp
+                    lineHeight = heroTempSize,
+                    fontWeight = FontWeight.Normal,
+                    letterSpacing = (-3).sp
                 )
                 Column(
-                    modifier = Modifier.padding(start = 4.dp, top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    modifier = Modifier.padding(start = 6.dp, top = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "°C",
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 24.sp,
+                        text = unit,
+                        color = Color.White.copy(alpha = 0.88f),
+                        fontSize = 28.sp,
                         fontWeight = FontWeight.Light
                     )
-                    Text(
-                        text = "体感 ${now.feelsLike}°",
-                        color = Color.White.copy(alpha = 0.78f),
-                        fontSize = 12.sp
-                    )
+                    Column {
+                        Text(
+                            text = "体感",
+                            color = Color.White.copy(alpha = 0.70f),
+                            fontSize = 11.sp
+                        )
+                        Text(
+                            text = "${displayTemp(now.feelsLike, useFahrenheit)}$unit",
+                            color = Color.White.copy(alpha = 0.88f),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(if (isCompact) 24.dp else 32.dp))
 
             val tipText = advice?.summary
                 ?: if (now.humidity >= 75) "湿度较高，请注意防潮通风并携带雨具"
-                else "当前${now.text}${now.temp}℃，点击查看 AI 穿衣与出行建议"
+                else "当前${now.text}${displayTemp(now.temp, useFahrenheit)}$unit，点击查看 AI 穿衣与出行建议"
 
             GlassPill(
                 modifier = Modifier.fillMaxWidth(),
@@ -470,20 +491,28 @@ private fun CityWeatherContent(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             HourlyTrendChart(
                 hourly = bundle.hourly,
-                sunsetTime = today?.sunset
+                sunsetTime = today?.sunset,
+                useFahrenheit = useFahrenheit
             )
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            DailyForecastCard(daily = bundle.daily)
+            DailyForecastCard(
+                daily = bundle.daily,
+                useFahrenheit = useFahrenheit
+            )
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            BentoMetricGrid(now = now, today = today)
+            BentoMetricGrid(
+                now = now,
+                today = today,
+                useFahrenheit = useFahrenheit
+            )
         }
     }
 }
