@@ -179,79 +179,90 @@ fun CitySearchScreen(
                 Spacer(modifier = Modifier.height(14.dp))
             }
 
-            Text(
-                text = if (uiState.searchQuery.isBlank()) "推荐城市列表" else "搜索结果",
-                color = Color(0xFF475569),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
+            if (uiState.searchQuery.isNotBlank()) {
+                Text(
+                    text = "搜索结果",
+                    color = Color(0xFF475569),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
 
-            if (uiState.isSearching) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                }
-            } else {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color.White.copy(alpha = 0.74f),
-                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.9f)),
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(bottom = 16.dp)
-                ) {
-                    LazyColumn(contentPadding = PaddingValues(vertical = 4.dp)) {
-                        items(uiState.searchResults, key = { it.cityId }) { city ->
-                            val added = city.cityId in savedIds
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable(enabled = !added) {
-                                        viewModel.addCity(city)
-                                        onCityAdded()
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        text = city.name,
-                                        color = Color(0xFF0F172A),
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    Text(
-                                        text = "${city.adm1} · ${city.adm2}",
-                                        color = Color(0xFF64748B),
-                                        fontSize = 12.sp
-                                    )
-                                }
-                                if (added) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = "已添加",
-                                            tint = Color(0xFF94A3B8),
-                                            modifier = Modifier.size(18.dp)
+                if (uiState.isSearching) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                    }
+                } else if (uiState.searchResults.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(28.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("未找到匹配城市，请尝试输入完整城市名或拼音", color = Color(0xFF64748B), fontSize = 13.sp)
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color.White.copy(alpha = 0.74f),
+                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.9f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(bottom = 16.dp)
+                    ) {
+                        LazyColumn(contentPadding = PaddingValues(vertical = 4.dp)) {
+                            items(uiState.searchResults, key = { it.cityId }) { city ->
+                                val added = city.cityId in savedIds
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(enabled = !added) {
+                                            viewModel.addCity(city)
+                                            onCityAdded()
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = city.name,
+                                            color = Color(0xFF0F172A),
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Medium
                                         )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("已添加", color = Color(0xFF94A3B8), fontSize = 12.sp)
+                                        Text(
+                                            text = "${city.adm1} · ${city.adm2}",
+                                            color = Color(0xFF64748B),
+                                            fontSize = 12.sp
+                                        )
                                     }
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = "添加",
-                                        tint = Color(0xFF2563EB)
-                                    )
+                                    if (added) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = "已添加",
+                                                tint = Color(0xFF94A3B8),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("已添加", color = Color(0xFF94A3B8), fontSize = 12.sp)
+                                        }
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Add,
+                                            contentDescription = "添加",
+                                            tint = Color(0xFF2563EB)
+                                        )
+                                    }
                                 }
+                                HorizontalDivider(color = Color(0xFFE2E8F0).copy(alpha = 0.7f))
                             }
-                            HorizontalDivider(color = Color(0xFFE2E8F0).copy(alpha = 0.7f))
                         }
                     }
                 }

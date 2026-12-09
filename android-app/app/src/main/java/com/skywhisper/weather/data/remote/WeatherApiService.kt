@@ -8,6 +8,7 @@ import com.skywhisper.weather.data.remote.dto.weather.HourlyResponse
 import com.skywhisper.weather.data.remote.dto.weather.WarningResponse
 import com.skywhisper.weather.data.remote.dto.weather.WeatherNowResponse
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -163,12 +164,19 @@ object WeatherApiFactory {
      * @return 配有查询参数鉴权的 OkHttp 客户端。
      */
     private fun buildClient(apiKey: String, debug: Boolean): OkHttpClient {
-        val builder = OkHttpClient.Builder().addInterceptor { chain ->
-            val request = chain.request()
-            // 在两类请求中统一设置 key，避免重复拼接和手动处理 URL 编码。
-            val url = request.url.newBuilder().setQueryParameter("key", apiKey).build()
-            chain.proceed(request.newBuilder().url(url).build())
-        }
+        val builder = OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                val request = chain.request()
+                // 同时附带 X-QW-Api-Key 请求头与 key 查询参数，兼容和风新版专属域名与旧版开发域名。
+                val url = request.url.newBuilder().setQueryParameter("key", apiKey).build()
+                val authed = request.newBuilder()
+                    .url(url)
+                    .header("X-QW-Api-Key", apiKey)
+                    .build()
+                chain.proceed(authed)
+            }
         if (debug) {
             // BASIC 的请求和响应行都可能包含完整 URL，输出前统一隐藏查询参数中的密钥。
             val keyInUrl = Regex("([?&]key=)[^&\\s]*")
@@ -188,8 +196,13 @@ object WeatherApiFactory {
      * @param host 形如 devapi.qweather.com 的裸域名。
      * @return 带末尾斜杠的 HTTPS 基址。
      */
-    private fun httpsBaseUrl(host: String): HttpUrl =
-        HttpUrl.Builder().scheme("https").host(host.trim()).build()
+    private fun httpsBaseUrl(host: String): HttpUrl {
+        val cleanHost = host.trim()
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .trimEnd('/')
+        return HttpUrl.Builder().scheme("https").host(cleanHost).build()
+    }
 
     /**
      * 将指定的基址绑定到一个 Retrofit 实例。

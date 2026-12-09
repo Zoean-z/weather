@@ -5,20 +5,34 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
 import com.skywhisper.weather.di.AppContainer
+import com.skywhisper.weather.worker.WeatherAlertWorker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * 应用程序全局入口类（负责人：成员 A）。
- * 负责初始化全局依赖容器 [AppContainer] 及极端天气预警通知渠道。
+ * 负责初始化全局依赖容器 [AppContainer]、通知渠道、首次默认城市预置与后台预警任务调度。
  */
 class SkyWhisperApp : Application() {
 
     lateinit var container: AppContainer
         private set
 
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(applicationContext)
         createWeatherAlertChannel()
+
+        if (container.isUsingRealWeatherApi) {
+            appScope.launch {
+                container.seedDefaultCityIfEmpty()
+            }
+            WeatherAlertWorker.schedule(this)
+        }
     }
 
     /**
