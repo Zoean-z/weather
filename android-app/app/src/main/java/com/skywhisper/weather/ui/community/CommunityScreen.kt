@@ -65,7 +65,6 @@ import com.skywhisper.weather.model.LivePhoto
 import com.skywhisper.weather.model.WeatherCondition
 import com.skywhisper.weather.ui.components.GlassCircleButton
 import com.skywhisper.weather.ui.components.GlassPill
-import com.skywhisper.weather.ui.components.WeatherBackdrop
 import com.skywhisper.weather.ui.components.bouncyClickable
 
 /**
@@ -103,14 +102,11 @@ fun CommunityScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // 统一大气气象背景 + 柔和雾面压暗层
-        WeatherBackdrop(condition = weatherCondition, enableParticles = true)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0xFF0F172A).copy(alpha = 0.16f))
-        )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0F172A).copy(alpha = 0.16f))
+    ) {
 
         Column(
             modifier = Modifier

@@ -16,15 +16,18 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,6 +50,7 @@ import com.skywhisper.weather.ui.community.CommunityScreen
 import com.skywhisper.weather.ui.community.CommunityViewModel
 import com.skywhisper.weather.ui.community.PhotoUploadScreen
 import com.skywhisper.weather.ui.components.FloatingBottomDock
+import com.skywhisper.weather.ui.components.WeatherBackdrop
 import com.skywhisper.weather.ui.weather.WeatherScreen
 import com.skywhisper.weather.ui.weather.WeatherViewModel
 
@@ -61,35 +65,35 @@ private fun tabEnterTransition(fromRoute: String?, toRoute: String?): EnterTrans
     val from = tabOrder(fromRoute)
     val to = tabOrder(toRoute)
     if (from == -1 || to == -1 || from == to) {
-        return fadeIn(tween(260))
+        return fadeIn(tween(240))
     }
     val dir = if (to > from) 1 else -1
     return slideInHorizontally(
         animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
         initialOffsetX = { fullWidth -> (fullWidth * 0.28f * dir).toInt() }
-    ) + fadeIn(tween(260))
+    ) + fadeIn(tween(240))
 }
 
 private fun tabExitTransition(fromRoute: String?, toRoute: String?): ExitTransition {
     val from = tabOrder(fromRoute)
     val to = tabOrder(toRoute)
     if (from == -1 || to == -1 || from == to) {
-        return fadeOut(tween(220))
+        return fadeOut(tween(200))
     }
     val dir = if (to > from) -1 else 1
     return slideOutHorizontally(
         animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
         targetOffsetX = { fullWidth -> (fullWidth * 0.16f * dir).toInt() }
-    ) + fadeOut(tween(220))
+    ) + fadeOut(tween(200))
 }
 
 /**
  * 晴语天气根导航容器（负责人：成员 A）。
  *
- * 动效编排：
- * 1. 首页 ↔ 城市管理页：使用 [SharedTransitionLayout] 共享元素转场，实现“点击城市胶囊展开放大满屏 / 返回城市管理收缩成胶囊落位”
- * 2. 一级 Tab（天气 / 实景 / AI建议）：方向感知的左右温和渐变滑入滑出 + 底部毛玻璃胶囊平滑滑移
- * 3. 全应用共享当前城市天气状态，确保实景、发布、登录、AI 页保持统一的大气视觉基调
+ * 零闪屏 & 60fps 转场核心架构：
+ * 1. 底层常驻 [WeatherBackdrop]（带 420ms 平滑调色），底部 Tab 左右滑入滑出时永不透出白色 Window 背景
+ * 2. 提升 [weatherPagerState] 至根层，点击城市管理卡片前同步执行 requestScrollToPage，首帧即目标城市零闪跳
+ * 3. 底部悬浮导航栏严格监听 [SharedTransitionLayout.isTransitionActive]，等胶囊完全展开落位后再丝滑浮现
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -130,43 +134,71 @@ fun SkyWhisperRoot(container: AppContainer) {
     )
 
     val weatherState by weatherViewModel.uiState.collectAsStateWithLifecycle()
-    var selectedCityIndex by rememberSaveable { mutableIntStateOf(0) }
+    val cities = weatherState.cities
 
-    val safeIndex = if (weatherState.cities.isEmpty()) 0 else selectedCityIndex.coerceIn(0, weatherState.cities.lastIndex)
-    val activeCity = weatherState.cities.getOrNull(safeIndex)
+    // 提升 PagerState 至根容器，成为全 App 当前城市的唯一可信索引源
+    val weatherPagerState = rememberPagerState(
+        initialPage = 0,
+        pageCount = { cities.size.coerceAtLeast(1) }
+    )
+
+    val safeIndex = if (cities.isEmpty()) 0 else weatherPagerState.currentPage.coerceIn(0, cities.lastIndex)
+    val activeCity = cities.getOrNull(safeIndex)
     val activeBundle = activeCity?.let { weatherState.bundles[it.cityId] }
     val activeCondition = activeBundle?.now?.condition ?: WeatherCondition.OVERCAST
 
-    val topLevelRoutes = setOf(Routes.WEATHER, Routes.COMMUNITY, Routes.AI_ADVICE)
-    val showBottomDock = currentRoute in topLevelRoutes
+    // 记录用于 sharedBounds 匹配的明确目标 cityId（进入城市管理与点击胶囊返回时瞬间锁定）
+    var transitionCityId by remember { mutableStateOf("") }
+    val resolvedSharedCityId = transitionCityId.ifBlank { activeCity?.cityId.orEmpty() }
 
-    SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
+    val topLevelRoutes = setOf(Routes.WEATHER, Routes.COMMUNITY, Routes.AI_ADVICE)
+
+    SharedTransitionLayout(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF1E293B)) // 深色安全兜底，彻底杜绝任何场景透白屏
+    ) {
+        val isSharedTransitionActive = this@SharedTransitionLayout.isTransitionActive
+        val showBottomDock = (currentRoute in topLevelRoutes) && !isSharedTransitionActive
+
         Box(modifier = Modifier.fillMaxSize()) {
+            // 底层常驻大气天空画布：
+            // - 在天气页时由 WeatherScreen 内部渲染动态粒子与跨页插值，此处仅保留静态渐变托底杜绝白闪
+            // - 在实景/AI/发布/登录页时由本层统一渲染动态气象粒子，实现跨 Tab 丝滑无断层
+            WeatherBackdrop(
+                condition = activeCondition,
+                enableParticles = !isSharedTransitionActive &&
+                    currentRoute != Routes.WEATHER &&
+                    currentRoute != Routes.CITY_MANAGE &&
+                    currentRoute != Routes.CITY_SEARCH,
+                animatePalette = true
+            )
+
             NavHost(
                 navController = navController,
                 startDestination = Routes.WEATHER,
                 modifier = Modifier.fillMaxSize()
             ) {
-                // 1. 主天气页（与城市管理页共享胶囊展开/收缩元素；与其他 Tab 左右渐变滑入）
+                // 1. 主天气页
                 composable(
                     route = Routes.WEATHER,
                     enterTransition = {
                         if (initialState.destination.route == Routes.CITY_MANAGE) {
-                            fadeIn(tween(260))
+                            fadeIn(tween(240))
                         } else {
                             tabEnterTransition(initialState.destination.route, Routes.WEATHER)
                         }
                     },
                     exitTransition = {
                         if (targetState.destination.route == Routes.CITY_MANAGE) {
-                            fadeOut(tween(220))
+                            fadeOut(tween(200))
                         } else {
                             tabExitTransition(Routes.WEATHER, targetState.destination.route)
                         }
                     },
                     popEnterTransition = {
                         if (initialState.destination.route == Routes.CITY_MANAGE) {
-                            fadeIn(tween(260))
+                            fadeIn(tween(240))
                         } else {
                             tabEnterTransition(initialState.destination.route, Routes.WEATHER)
                         }
@@ -174,9 +206,12 @@ fun SkyWhisperRoot(container: AppContainer) {
                 ) {
                     WeatherScreen(
                         viewModel = weatherViewModel,
-                        selectedCityIndex = safeIndex,
-                        onCityIndexChanged = { selectedCityIndex = it },
-                        onOpenCityManage = { navController.navigate(Routes.CITY_MANAGE) },
+                        pagerState = weatherPagerState,
+                        sharedCityId = resolvedSharedCityId,
+                        onOpenCityManage = {
+                            transitionCityId = activeCity?.cityId.orEmpty()
+                            navController.navigate(Routes.CITY_MANAGE)
+                        },
                         onOpenAiAdvice = {
                             navController.navigate(Routes.AI_ADVICE) {
                                 popUpTo(Routes.WEATHER) { saveState = true }
@@ -189,7 +224,7 @@ fun SkyWhisperRoot(container: AppContainer) {
                     )
                 }
 
-                // 2. 城市实景广场页（左右方向感知渐变滑入）
+                // 2. 城市实景广场页
                 composable(
                     route = Routes.COMMUNITY,
                     enterTransition = { tabEnterTransition(initialState.destination.route, Routes.COMMUNITY) },
@@ -199,10 +234,13 @@ fun SkyWhisperRoot(container: AppContainer) {
                 ) {
                     CommunityScreen(
                         viewModel = communityViewModel,
-                        cities = weatherState.cities,
+                        cities = cities,
                         currentCity = activeCity,
                         weatherCondition = activeCondition,
-                        onSelectCityIndex = { selectedCityIndex = it },
+                        onSelectCityIndex = { index ->
+                            weatherPagerState.requestScrollToPage(index)
+                            cities.getOrNull(index)?.let { transitionCityId = it.cityId }
+                        },
                         onOpenUpload = { city ->
                             val encodedName = Uri.encode(city.name)
                             navController.navigate(Routes.photoUpload(city.cityId, encodedName))
@@ -211,7 +249,7 @@ fun SkyWhisperRoot(container: AppContainer) {
                     )
                 }
 
-                // 3. AI 智能生活建议页（左右方向感知渐变滑入）
+                // 3. AI 智能生活建议页
                 composable(
                     route = Routes.AI_ADVICE,
                     enterTransition = { tabEnterTransition(initialState.destination.route, Routes.AI_ADVICE) },
@@ -226,20 +264,26 @@ fun SkyWhisperRoot(container: AppContainer) {
                     )
                 }
 
-                // 4. 城市管理页（与主天气页共享元素胶囊收缩/展开）
+                // 4. 城市管理页（点击卡片前先同步锁定 transitionCityId + Pager 页码，保证第 0 帧即展开目标城市）
                 composable(
                     route = Routes.CITY_MANAGE,
-                    enterTransition = { fadeIn(tween(260)) },
-                    exitTransition = { fadeOut(tween(220)) },
-                    popEnterTransition = { fadeIn(tween(240)) },
-                    popExitTransition = { fadeOut(tween(220)) }
+                    enterTransition = { fadeIn(tween(240)) },
+                    exitTransition = { fadeOut(tween(200)) },
+                    popEnterTransition = { fadeIn(tween(220)) },
+                    popExitTransition = { fadeOut(tween(200)) }
                 ) {
                     CityManageScreen(
                         viewModel = cityViewModel,
-                        onBack = { navController.popBackStack() },
+                        onBack = {
+                            transitionCityId = activeCity?.cityId.orEmpty()
+                            navController.popBackStack()
+                        },
                         onOpenSearch = { navController.navigate(Routes.CITY_SEARCH) },
                         onSelectCity = { index ->
-                            selectedCityIndex = index
+                            cities.getOrNull(index)?.let { target ->
+                                transitionCityId = target.cityId
+                            }
+                            weatherPagerState.requestScrollToPage(index)
                             navController.popBackStack()
                         },
                         sharedTransitionScope = this@SharedTransitionLayout,
@@ -306,16 +350,17 @@ fun SkyWhisperRoot(container: AppContainer) {
                 }
             }
 
-            // 悬浮毛玻璃胶囊底部导航栏
+            // 悬浮毛玻璃胶囊底部导航栏（严格等胶囊展开完成后再轻盈浮现，退场瞬间让位不抢画面）
             AnimatedVisibility(
                 visible = showBottomDock,
-                enter = slideInVertically(tween(260)) { it } + fadeIn(tween(200)),
-                exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(160)),
+                enter = fadeIn(tween(220, delayMillis = 40)) +
+                    slideInVertically(tween(260, delayMillis = 40, easing = FastOutSlowInEasing)) { it / 2 },
+                exit = fadeOut(tween(90)),
                 modifier = Modifier.align(Alignment.BottomCenter)
             ) {
                 FloatingBottomDock(
                     currentRoute = currentRoute,
-                    pageCount = weatherState.cities.size,
+                    pageCount = cities.size,
                     currentPage = safeIndex,
                     onSelectRoute = { target ->
                         if (target != currentRoute) {

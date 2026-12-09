@@ -45,7 +45,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skywhisper.weather.model.WeatherCondition
 import com.skywhisper.weather.ui.components.GlassCard
 import com.skywhisper.weather.ui.components.GlassCircleButton
-import com.skywhisper.weather.ui.components.WeatherBackdrop
 import com.skywhisper.weather.ui.components.bouncyClickable
 
 /**
@@ -79,13 +78,11 @@ fun AuthScreen(
         cursorColor = Color.White
     )
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        WeatherBackdrop(condition = weatherCondition, enableParticles = true)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0xFF0F172A).copy(alpha = 0.24f))
-        )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0F172A).copy(alpha = 0.26f))
+    ) {
 
         Box(
             modifier = Modifier

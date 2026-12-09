@@ -57,7 +57,6 @@ import com.skywhisper.weather.model.WeatherCondition
 import com.skywhisper.weather.ui.components.GlassCard
 import com.skywhisper.weather.ui.components.GlassCircleButton
 import com.skywhisper.weather.ui.components.GlassPill
-import com.skywhisper.weather.ui.components.WeatherBackdrop
 import com.skywhisper.weather.ui.components.bouncyClickable
 import java.io.File
 
@@ -110,13 +109,11 @@ fun PhotoUploadScreen(
         cameraLauncher.launch(uri)
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        WeatherBackdrop(condition = weatherCondition, enableParticles = true)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0xFF0F172A).copy(alpha = 0.22f))
-        )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0F172A).copy(alpha = 0.24f))
+    ) {
 
         Box(
             modifier = Modifier

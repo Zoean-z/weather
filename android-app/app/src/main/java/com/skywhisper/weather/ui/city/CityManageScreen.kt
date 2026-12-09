@@ -4,7 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -53,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -284,8 +286,12 @@ private fun AtmosphericCityCard(
                     sharedContentState = rememberSharedContentState(key = "city_card_${city.cityId}"),
                     animatedVisibilityScope = animatedVisibilityScope,
                     boundsTransform = { _, _ ->
-                        spring(dampingRatio = 0.86f, stiffness = 340f)
+                        tween(durationMillis = 360, easing = FastOutSlowInEasing)
                     },
+                    resizeMode = SharedTransitionScope.ResizeMode.ScaleToBounds(
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.TopCenter
+                    ),
                     clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(20.dp))
                 )
                 .bouncyClickable(pressedScale = 0.97f, onClick = onClick),
@@ -293,9 +299,10 @@ private fun AtmosphericCityCard(
             shadowElevation = 3.dp
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
+                // 缩略卡片使用高性能静态大气渐变滤镜，彻底避免多卡并行 Canvas 争抢转场帧率
                 WeatherBackdrop(
                     condition = condition,
-                    enableParticles = true,
+                    enableParticles = false,
                     compactMode = true
                 )
 

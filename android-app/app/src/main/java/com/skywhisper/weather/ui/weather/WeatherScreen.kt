@@ -5,7 +5,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -27,7 +28,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -50,11 +51,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,8 +73,7 @@ import com.skywhisper.weather.ui.components.HourlyTrendChart
 import com.skywhisper.weather.ui.components.WeatherBackdrop
 import com.skywhisper.weather.ui.theme.atmosphereFor
 import com.skywhisper.weather.ui.theme.lerpAtmosphere
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -82,18 +82,17 @@ import kotlin.math.absoluteValue
 /**
  * 晴语天气主页面（负责人：成员 A）。
  *
- * 升级亮点：
- * - 接入 SharedTransitionScope.sharedBounds：进入城市管理页时全屏收缩回对应城市胶囊，
- *   从城市管理页点选任意城市返回时，该城市胶囊平滑展开放大撑满全屏
- * - 修复 HorizontalPager 与外部选中索引的竞态，点击任意城市即可精准直达
- * - 多城市滑动时实时插值跨城气象滤镜（lerpAtmosphere）+ 视差景深缩放
+ * 60fps 转场专项优化：
+ * - [pagerState] 提升至 SkyWhisperRoot 管理，从城市管理点击任意胶囊返回时第 0 帧即精准呈现目标城市
+ * - sharedBounds 使用 ScaleToBounds 避免动画期间逐帧重排 7 个自定义 Canvas
+ * - 转场进行期间暂缓粒子动画与网络刷新，确保展开/收缩全程满帧无卡顿
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun WeatherScreen(
     viewModel: WeatherViewModel,
-    selectedCityIndex: Int,
-    onCityIndexChanged: (Int) -> Unit,
+    pagerState: PagerState,
+    sharedCityId: String,
     onOpenCityManage: () -> Unit,
     onOpenAiAdvice: () -> Unit,
     sharedTransitionScope: SharedTransitionScope,
@@ -108,32 +107,18 @@ fun WeatherScreen(
         return
     }
 
-    val safeSelected = selectedCityIndex.coerceIn(0, cities.lastIndex)
-    val pagerState = rememberPagerState(initialPage = safeSelected, pageCount = { cities.size })
-
-    // 外部选中城市变更（如在城市管理页点击某城市）时，立即定位 Pager，避免旧页码闪烁
-    LaunchedEffect(safeSelected, cities.size) {
-        if (pagerState.currentPage != safeSelected) {
-            pagerState.scrollToPage(safeSelected)
-        }
-        val city = cities.getOrNull(safeSelected) ?: return@LaunchedEffect
-        viewModel.refreshCity(city.cityId, forceRefresh = false)
-    }
-
-    // 仅当用户主动左右滑动并停稳到新页面时，才把页码回写给全局状态（彻底消除竞态覆盖 Bug）
-    LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage }
-            .distinctUntilChanged()
-            .drop(1)
-            .collect { settled ->
-                if (settled in cities.indices && settled != selectedCityIndex) {
-                    onCityIndexChanged(settled)
-                }
-            }
-    }
-
-    // 实时计算滑动过程中的跨城市天空滤镜插值
     val currentPage = pagerState.currentPage.coerceIn(0, cities.lastIndex)
+    val isTransitionActive = sharedTransitionScope.isTransitionActive
+
+    // 等胶囊转场完全停稳后再静默触发缓存检查刷新，避免转场中途 StateFlow 重组卡顿
+    LaunchedEffect(pagerState.settledPage, isTransitionActive) {
+        if (!isTransitionActive) {
+            delay(380)
+            val city = cities.getOrNull(pagerState.settledPage.coerceIn(0, cities.lastIndex)) ?: return@LaunchedEffect
+            viewModel.refreshCity(city.cityId, forceRefresh = false)
+        }
+    }
+
     val offsetFraction = pagerState.currentPageOffsetFraction
     val currentCondition = uiState.bundles[cities[currentPage].cityId]?.now?.condition ?: WeatherCondition.SUNNY
     val targetPage = when {
@@ -148,9 +133,6 @@ fun WeatherScreen(
         fraction = offsetFraction.absoluteValue
     )
 
-    // 共享元素 Key 始终对齐当前选中城市，实现“从卡片展开 / 收缩回卡片”的无缝形态过渡
-    val sharedCityId = cities[safeSelected].cityId
-
     with(sharedTransitionScope) {
         Box(
             modifier = Modifier
@@ -159,16 +141,20 @@ fun WeatherScreen(
                     sharedContentState = rememberSharedContentState(key = "city_card_$sharedCityId"),
                     animatedVisibilityScope = animatedVisibilityScope,
                     boundsTransform = { _, _ ->
-                        spring(dampingRatio = 0.86f, stiffness = 340f)
+                        tween(durationMillis = 360, easing = FastOutSlowInEasing)
                     },
+                    resizeMode = SharedTransitionScope.ResizeMode.ScaleToBounds(
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.TopCenter
+                    ),
                     clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(20.dp))
                 )
         ) {
-            // 底层全屏动态气象滤镜与粒子背景
+            // 底层动态气象背景（转场期间暂停粒子让 GPU 专注 60fps 胶囊形变）
             WeatherBackdrop(
                 condition = currentCondition,
                 atmosphere = blendedAtmosphere,
-                enableParticles = true
+                enableParticles = !isTransitionActive
             )
 
             Column(
@@ -176,7 +162,7 @@ fun WeatherScreen(
                     .fillMaxSize()
                     .statusBarsPadding()
             ) {
-                // 全 App 统一对齐的顶部悬浮玻璃导航栏（40dp 按钮，padding 16dp / 10dp）
+                // 统一对齐顶部导航栏
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -223,7 +209,6 @@ fun WeatherScreen(
                     }
                 }
 
-                // 离线模式横幅
                 AnimatedVisibility(visible = uiState.isOffline) {
                     val updatedAt = uiState.bundles[cities[currentPage].cityId]?.now?.updatedAt
                     val timeText = remember(updatedAt) {
@@ -256,12 +241,12 @@ fun WeatherScreen(
                     }
                 }
 
-                // 多城市 HorizontalPager + 视差景深缩放
                 HorizontalPager(
                     state = pagerState,
+                    beyondViewportPageCount = 1,
                     modifier = Modifier.weight(1f)
                 ) { pageIndex ->
-                    val city = cities[pageIndex]
+                    val city = cities.getOrNull(pageIndex) ?: return@HorizontalPager
                     val bundle = uiState.bundles[city.cityId]
                     val advice = uiState.adviceMap[city.cityId]
                     val pageOffset = ((pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction).absoluteValue

@@ -51,7 +51,6 @@ import com.skywhisper.weather.model.WeatherCondition
 import com.skywhisper.weather.ui.components.GlassCard
 import com.skywhisper.weather.ui.components.GlassCircleButton
 import com.skywhisper.weather.ui.components.GlassPill
-import com.skywhisper.weather.ui.components.WeatherBackdrop
 import com.skywhisper.weather.ui.components.bouncyClickable
 import com.skywhisper.weather.ui.theme.weatherIconFor
 import com.skywhisper.weather.ui.theme.weatherIconTint
@@ -81,22 +80,19 @@ fun AiAdviceScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // 统一当前城市大气背景 + 轻柔极光深蓝滤镜层
-        WeatherBackdrop(condition = weatherCondition, enableParticles = true)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color(0xFF0F172A).copy(alpha = 0.28f),
-                            Color(0xFF1E3A8A).copy(alpha = 0.20f),
-                            Color(0xFF0F172A).copy(alpha = 0.24f)
-                        )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF0F172A).copy(alpha = 0.26f),
+                        Color(0xFF1E3A8A).copy(alpha = 0.18f),
+                        Color(0xFF0F172A).copy(alpha = 0.22f)
                     )
                 )
-        )
+            )
+    ) {
 
         Box(
             modifier = Modifier
