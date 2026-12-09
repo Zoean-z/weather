@@ -161,7 +161,7 @@
     "author_nickname": "爱拍天空的小张",
     "like_count": 0,
     "is_liked": false,
-    "created_at": 1796782500
+    "created_at": 1796782500000
   }
 }
 ```
@@ -194,7 +194,7 @@
         "author_nickname": "爱拍天空的小张",
         "like_count": 5,
         "is_liked": true,
-        "created_at": 1796782500
+        "created_at": 1796782500000
       }
     ]
   }
