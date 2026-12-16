@@ -28,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,7 +51,6 @@ import com.skywhisper.weather.ui.community.CommunityViewModel
 import com.skywhisper.weather.ui.community.PhotoUploadScreen
 import com.skywhisper.weather.ui.components.FloatingBottomDock
 import com.skywhisper.weather.ui.components.WeatherBackdrop
-import com.skywhisper.weather.ui.settings.AppSettingsStore
 import com.skywhisper.weather.ui.settings.SETTINGS_ROUTE
 import com.skywhisper.weather.ui.settings.SettingsScreen
 import com.skywhisper.weather.ui.weather.WeatherScreen
@@ -137,8 +135,7 @@ fun SkyWhisperRoot(container: AppContainer) {
         }
     )
 
-    val context = LocalContext.current
-    val settingsStore = remember(context) { AppSettingsStore(context) }
+    val settingsStore = container.settingsStore
     val appSettings by settingsStore.settings.collectAsStateWithLifecycle()
 
     val weatherState by weatherViewModel.uiState.collectAsStateWithLifecycle()

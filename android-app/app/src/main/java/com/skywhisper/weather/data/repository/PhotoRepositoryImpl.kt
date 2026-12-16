@@ -8,6 +8,7 @@ import android.media.ExifInterface
 import android.net.Uri
 import android.util.Log
 import com.skywhisper.weather.BuildConfig
+import com.skywhisper.weather.data.remote.BackendApiFactory
 import com.skywhisper.weather.data.remote.BackendApiService
 import com.skywhisper.weather.data.remote.dto.backend.PhotoDto
 import com.skywhisper.weather.data.remote.dto.backend.requireData
@@ -33,14 +34,17 @@ import okhttp3.RequestBody.Companion.toRequestBody
  */
 class PhotoRepositoryImpl(
     private val context: Context,
-    private val api: BackendApiService
+    private val api: BackendApiService,
+    private val baseUrlProvider: () -> String = { BuildConfig.BACKEND_BASE_URL }
 ) : PhotoRepository {
 
     private val appContext = context.applicationContext
     private val tokenDataStore = TokenDataStore(appContext)
 
-    /** 后端服务根地址，如 http://10.0.2.2:8000。 */
-    private val baseUrl = BuildConfig.BACKEND_BASE_URL.trimEnd('/')
+    /** 实时解析当前后端服务根地址（支持设置页动态修改局域网 IP）。 */
+    private fun currentBaseUrl(): String =
+        BackendApiFactory.normalizeRootUrl(baseUrlProvider())
+            .ifBlank { BackendApiFactory.normalizeRootUrl(BuildConfig.BACKEND_BASE_URL) }
 
     override suspend fun getCityPhotos(
         cityId: String,
@@ -131,12 +135,13 @@ class PhotoRepositoryImpl(
      * 把 DTO 映射为领域模型，并拼接完整图片 URL。
      */
     private fun PhotoDto.toLivePhoto(): LivePhoto {
+        val resolvedBaseUrl = currentBaseUrl()
         val fullImageUrl = when {
             imageUrl.startsWith("http://", ignoreCase = true) ||
                 imageUrl.startsWith("https://", ignoreCase = true) -> imageUrl
 
-            imageUrl.startsWith("/") -> baseUrl + imageUrl
-            else -> "$baseUrl/$imageUrl"
+            imageUrl.startsWith("/") -> resolvedBaseUrl + imageUrl
+            else -> "$resolvedBaseUrl/$imageUrl"
         }
 
         return LivePhoto(

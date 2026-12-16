@@ -14,9 +14,9 @@ import com.skywhisper.weather.model.WeatherBundle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 
 /**
@@ -125,10 +125,18 @@ class AiAdviceRepositoryImpl(
     )
 
     override fun observeCachedAdvice(cityId: String): Flow<AiAdvice?> =
-        merge(
+        combine(
             cache.observe(cityId),
             latestGeneratedAdvice.map { cacheMap -> cacheMap[cityId] }
-        ).distinctUntilChanged()
+        ) { persisted, inMemory ->
+            // 仅当本次进程新生成的建议不晚于持久层缓存时优先返回，避免冷启动初始 null 覆盖 Room 历史记录
+            when {
+                inMemory == null -> persisted
+                persisted == null -> inMemory
+                inMemory.updatedAt >= persisted.updatedAt -> inMemory
+                else -> persisted
+            }
+        }.distinctUntilChanged()
 
     override suspend fun generateAdvice(
         bundle: WeatherBundle,

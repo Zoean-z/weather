@@ -11,6 +11,8 @@ import com.skywhisper.weather.data.remote.dto.backend.PhotoDto
 import com.skywhisper.weather.data.remote.dto.backend.PhotoPageDto
 import com.skywhisper.weather.data.remote.dto.backend.RegisterRequestDto
 import java.util.concurrent.TimeUnit
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Interceptor
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody
@@ -94,18 +96,39 @@ interface BackendApiService {
 object BackendApiFactory {
 
     /**
-     * 创建 [BackendApiService] 单例。
+     * 创建 [BackendApiService] 单例（静态地址重载，保持向后兼容）。
      *
      * @param baseUrl 形如 http://10.0.2.2:8000 的服务根地址
      */
-    fun create(baseUrl: String): BackendApiService {
-        val trimmed = baseUrl.trim().trimEnd('/')
-        require(trimmed.isNotBlank()) { "BACKEND_BASE_URL 不能为空" }
+    fun create(baseUrl: String): BackendApiService = create(baseUrlProvider = { baseUrl })
 
-        val apiBaseUrl = if (trimmed.endsWith("/api/v1")) {
-            "$trimmed/"
-        } else {
-            "$trimmed/api/v1/"
+    /**
+     * 创建支持动态切换后端地址的 [BackendApiService] 单例。
+     *
+     * 每次发起网络请求时通过 OkHttp 拦截器实时读取最新配置地址，
+     * 方便真机答辩演示时在设置页直接修改电脑局域网 IP 而无需重新打包。
+     *
+     * @param baseUrlProvider 实时返回服务根地址（如 http://192.168.1.5:8000）的提供器
+     */
+    fun create(baseUrlProvider: () -> String): BackendApiService {
+        val initialRoot = normalizeRootUrl(baseUrlProvider())
+        require(initialRoot.isNotBlank()) { "BACKEND_BASE_URL 不能为空" }
+
+        val dynamicHostInterceptor = Interceptor { chain ->
+            val original = chain.request()
+            val targetRoot = normalizeRootUrl(baseUrlProvider())
+            val parsedTarget = targetRoot.toHttpUrlOrNull()
+            val updatedRequest = if (parsedTarget != null) {
+                val newUrl = original.url.newBuilder()
+                    .scheme(parsedTarget.scheme)
+                    .host(parsedTarget.host)
+                    .port(parsedTarget.port)
+                    .build()
+                original.newBuilder().url(newUrl).build()
+            } else {
+                original
+            }
+            chain.proceed(updatedRequest)
         }
 
         val loggingInterceptor = HttpLoggingInterceptor().apply {
@@ -117,14 +140,30 @@ object BackendApiFactory {
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            .addInterceptor(dynamicHostInterceptor)
             .addInterceptor(loggingInterceptor)
             .build()
 
         return Retrofit.Builder()
-            .baseUrl(apiBaseUrl)
+            .baseUrl("$initialRoot/api/v1/")
             .client(client)
             .addConverterFactory(GsonConverterFactory.create(GsonBuilder().create()))
             .build()
             .create(BackendApiService::class.java)
+    }
+
+    /** 规范化后端服务根地址：自动补齐 http:// 前缀并去除末尾斜杠与多余的 /api/v1 后缀。 */
+    internal fun normalizeRootUrl(raw: String): String {
+        val trimmed = raw.trim().trimEnd('/')
+        if (trimmed.isBlank()) return ""
+        val withScheme = if (
+            trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            trimmed
+        } else {
+            "http://$trimmed"
+        }
+        return withScheme.removeSuffix("/api/v1").trimEnd('/')
     }
 }

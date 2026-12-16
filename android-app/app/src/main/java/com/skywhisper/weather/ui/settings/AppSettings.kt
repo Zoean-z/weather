@@ -63,7 +63,13 @@ class AppSettingsStore(context: Context) {
     }
 
     fun updateBackendBaseUrl(url: String) {
-        val cleaned = url.trim().trimEnd('/').ifBlank { BuildConfig.BACKEND_BASE_URL }
+        val raw = url.trim().trimEnd('/')
+        val cleaned = when {
+            raw.isBlank() -> BuildConfig.BACKEND_BASE_URL
+            raw.startsWith("http://", ignoreCase = true) ||
+                raw.startsWith("https://", ignoreCase = true) -> raw
+            else -> "http://$raw"
+        }
         prefs.edit().putString(KEY_BACKEND_URL, cleaned).apply()
         _settings.update { it.copy(backendBaseUrl = cleaned) }
     }
